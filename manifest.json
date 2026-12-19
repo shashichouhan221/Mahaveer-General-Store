@@ -1,0 +1,10 @@
+{
+  "name": "Mahaveer General Store",
+  "short_name": "Mahaveer Store",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f7f4",
+  "theme_color": "#176b45",
+  "description": "Mahaveer General Store grocery shopping app",
+  "icons": []
+}
