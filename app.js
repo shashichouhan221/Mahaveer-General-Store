@@ -14,9 +14,6 @@ let adminItemsCache = [];
 let customerLatitude = null;
 let customerLongitude = null;
 
-let photoResults = [];
-let selectedImageUrl = '';
-
 const adminBox = $('admin');
 const adminFields = adminBox.querySelector('.fields');
 const adminList = $('adminProducts');
@@ -29,15 +26,6 @@ function esc(s) {
     '"': '&quot;',
     "'": '&#39;'
   })[c]);
-}
-
-function safeImageURL(url) {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' ? parsed.href : '';
-  } catch {
-    return '';
-  }
 }
 
 // Admin Login
@@ -55,170 +43,6 @@ adminBox.insertBefore(loginBox, adminFields);
 
 adminFields.style.display = 'none';
 adminList.style.display = 'none';
-
-// Product Photo Search and Pack Size
-const photoTools = document.createElement('div');
-photoTools.id = 'photoTools';
-photoTools.style.width = '100%';
-
-photoTools.innerHTML = `
-  <h3>सामान की जानकारी और फोटो</h3>
-
-  <input
-    id="pPack"
-    type="text"
-    placeholder="पैक / साइज: जैसे 10 रुपये वाला, 500 ग्राम"
-  >
-
-  <button type="button" id="searchProductPhotos" class="secondary">
-    🔍 सामान की फोटो खोजें
-  </button>
-
-  <p id="photoSearchMessage" style="font-size:13px"></p>
-
-  <div id="photoChoices"
-    style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
-  </div>
-
-  <div id="selectedPhotoPreview" style="display:none;padding:10px;margin:10px 0">
-    <p>✓ चुनी गई फोटो</p>
-    <img id="selectedPhotoImage"
-      style="width:100%;max-width:150px;height:110px;object-fit:contain">
-    <button type="button" id="removeSelectedPhoto" class="secondary">
-      फोटो हटाएँ
-    </button>
-  </div>
-`;
-
-adminFields.insertBefore(photoTools, $('addProduct'));
-
-function resetPhotoSelection() {
-  selectedImageUrl = '';
-  $('selectedPhotoPreview').style.display = 'none';
-  $('photoChoices').innerHTML = '';
-  $('photoSearchMessage').textContent = '';
-}
-
-$('pName').addEventListener('input', resetPhotoSelection);
-$('pPack').addEventListener('input', resetPhotoSelection);
-
-$('removeSelectedPhoto').onclick = () => {
-  selectedImageUrl = '';
-  $('selectedPhotoPreview').style.display = 'none';
-  document.querySelectorAll('.photoChoice').forEach(el => {
-    el.style.border = '1px solid #ddd';
-  });
-  $('photoSearchMessage').textContent = 'फोटो हटा दी गई।';
-};
-
-// Search product photos using Openverse
-$('searchProductPhotos').onclick = async () => {
-  if (!isAdmin) {
-    return alert('पहले Admin Login करें।');
-  }
-
-  const name = $('pName').value.trim();
-  const pack = $('pPack').value.trim();
-
-  if (!name) {
-    return alert('पहले सामान का नाम लिखें।');
-  }
-
-  const query = `${name} ${pack}`.trim();
-
-  const button = $('searchProductPhotos');
-  const messageBox = $('photoSearchMessage');
-
-  button.disabled = true;
-  button.textContent = 'फोटो खोजी जा रही हैं...';
-  messageBox.textContent = 'कृपया थोड़ा इंतजार करें...';
-  $('photoChoices').innerHTML = '';
-  selectedImageUrl = '';
-  $('selectedPhotoPreview').style.display = 'none';
-
-  try {
-    const url =
-      'https://api.openverse.org/v1/images/?q=' +
-      encodeURIComponent(query) +
-      '&page_size=12&license_type=commercial';
-
-    const response = await fetch(url);
-
-    if (!response.ok) {
-      throw new Error('फोटो सेवा अभी उपलब्ध नहीं है।');
-    }
-
-    const result = await response.json();
-    photoResults = result.results || [];
-
-    if (!photoResults.length) {
-      messageBox.textContent =
-        'इस सामान की फोटो नहीं मिली। दूसरा नाम लिखकर कोशिश करें।';
-      return;
-    }
-
-    messageBox.textContent =
-      `${photoResults.length} फोटो मिलीं। अपनी पसंद की फोटो चुनें।`;
-
-    $('photoChoices').innerHTML = photoResults.map((photo, index) => {
-      const image = safeImageURL(photo.thumbnail || photo.url);
-
-      if (!image) return '';
-
-      return `
-        <button
-          type="button"
-          class="photoChoice"
-          data-index="${index}"
-          style="padding:5px;background:white;border:1px solid #ddd;border-radius:8px"
-        >
-          <img
-            src="${esc(image)}"
-            alt="${esc(photo.title || 'Product photo')}"
-            loading="lazy"
-            style="width:100%;height:90px;object-fit:contain"
-          >
-          <small>फोटो ${index + 1}</small>
-        </button>
-      `;
-    }).join('');
-
-    document.querySelectorAll('.photoChoice').forEach(button => {
-      button.onclick = () => {
-        selectProductPhoto(Number(button.dataset.index));
-      };
-    });
-
-  } catch (error) {
-    messageBox.textContent =
-      'फोटो खोजने में समस्या आई: ' + error.message;
-  } finally {
-    button.disabled = false;
-    button.textContent = '🔍 सामान की फोटो खोजें';
-  }
-};
-
-function selectProductPhoto(index) {
-  const photo = photoResults[index];
-  if (!photo) return;
-
-  const image = safeImageURL(photo.thumbnail || photo.url);
-
-  if (!image) {
-    return alert('यह फोटो इस्तेमाल नहीं की जा सकती।');
-  }
-
-  selectedImageUrl = safeImageURL(photo.url) || image;
-
-  $('selectedPhotoImage').src = image;
-  $('selectedPhotoPreview').style.display = 'block';
-  $('photoSearchMessage').textContent = '✓ फोटो चुन ली गई है।';
-
-  document.querySelectorAll('.photoChoice').forEach((button, i) => {
-    button.style.border =
-      i === index ? '2px solid #1686c4' : '1px solid #ddd';
-  });
-}
 
 // Customer Location
 const addressField = $('custAddress');
@@ -422,33 +246,20 @@ function render() {
     (isAdmin || p.is_active)
   );
 
-  $('products').innerHTML = shown.map(p => {
-    const image = safeImageURL(p.image_url);
-
-    return `
-      <article class="product">
-        ${
-          image
-            ? `<img class="product-image"
-                src="${esc(image)}"
-                alt="${esc(p.name)}"
-                loading="lazy"
-                onerror="this.style.display='none';this.nextElementSibling.style.display='block'">`
-            : ''
-        }
-        <div class="emoji" ${image ? 'style="display:none"' : ''}>🛍️</div>
-        <h3>${esc(p.name)}</h3>
-        <div class="muted">
-          ${esc(p.category)} · स्टॉक ${p.stock}
-        </div>
-        <div class="price">₹${p.price}</div>
-        <button onclick="add('${p.id}')"
-          ${p.stock <= 0 ? 'disabled' : ''}>
-          Cart में जोड़ें
-        </button>
-      </article>
-    `;
-  }).join('') || 'अभी सामान उपलब्ध नहीं है।';
+  $('products').innerHTML = shown.map(p => `
+    <article class="product">
+      <div class="emoji">🛍️</div>
+      <h3>${esc(p.name)}</h3>
+      <div class="muted">
+        ${esc(p.category)} · स्टॉक ${p.stock}
+      </div>
+      <div class="price">₹${p.price}</div>
+      <button onclick="add('${p.id}')"
+        ${p.stock <= 0 ? 'disabled' : ''}>
+        Cart में जोड़ें
+      </button>
+    </article>
+  `).join('') || 'अभी सामान उपलब्ध नहीं है।';
 
   renderCart();
 
@@ -558,15 +369,12 @@ $('addProduct').onclick = async () => {
     return alert('पहले Admin Login करें।');
   }
 
-  const baseName = $('pName').value.trim();
-  const pack = $('pPack').value.trim();
-  const name = pack ? `${baseName} - ${pack}` : baseName;
-
+  const name = $('pName').value.trim();
   const price = Number($('pPrice').value);
   const cat = $('pCategory').value.trim();
   const stock = Number($('pStock').value);
 
-  if (!baseName || !cat || $('pPrice').value === '' ||
+  if (!name || !cat || $('pPrice').value === '' ||
       $('pStock').value === '' || price < 0 ||
       stock < 0 || !Number.isFinite(price) ||
       !Number.isInteger(stock)) {
@@ -578,7 +386,6 @@ $('addProduct').onclick = async () => {
     price,
     category: cat,
     stock,
-    image_url: selectedImageUrl || null,
     is_active: true
   });
 
@@ -586,15 +393,9 @@ $('addProduct').onclick = async () => {
     return alert('सामान सेव नहीं हुआ: ' + error.message);
   }
 
-  ['pName', 'pPack', 'pPrice', 'pCategory', 'pStock'].forEach(id => {
+  ['pName', 'pPrice', 'pCategory', 'pStock'].forEach(id => {
     $(id).value = '';
   });
-
-  selectedImageUrl = '';
-  photoResults = [];
-  $('photoChoices').innerHTML = '';
-  $('selectedPhotoPreview').style.display = 'none';
-  $('photoSearchMessage').textContent = '';
 
   await loadProducts();
   alert('सामान ऑनलाइन सेव हो गया।');
@@ -635,6 +436,7 @@ directButton.onclick = async () => {
     return sum + (p ? p.price * cart[id] : 0);
   }, 0);
 
+  // WhatsApp tab पहले खोलें
   const whatsappTab = window.open('about:blank', '_blank');
 
   directButton.disabled = true;
@@ -666,7 +468,7 @@ directButton.onclick = async () => {
       `ग्राहक की Current Location:\nhttps://www.google.com/maps?q=${customerLatitude},${customerLongitude}`;
   }
 
-  const orderMessage = `🛒 नया ऑर्डर - Mahaveer General Store
+  const message = `🛒 नया ऑर्डर - Mahaveer General Store
 
 Order ID: ${data}
 
@@ -685,7 +487,7 @@ Payment: Cash on Delivery`;
 
   const whatsappURL =
     'https://wa.me/918239282634?text=' +
-    encodeURIComponent(orderMessage);
+    encodeURIComponent(message);
 
   cart = {};
   customerLatitude = null;
@@ -791,4 +593,209 @@ async function loadOrders() {
             <li>
               ${esc(i.product_name)} × ${i.quantity}
               = ₹${i.unit_price * i.quantity}
-            <
+            </li>
+          `).join('')}
+        </ul>
+
+        <b>कुल बिल: ₹${o.total_amount}</b><br>
+
+        <b>स्थिति:</b>
+        <select onchange="updateOrderStatus('${o.id}',this.value)">
+          ${['pending','confirmed','delivered','cancelled'].map(s => `
+            <option value="${s}"
+              ${o.status === s ? 'selected' : ''}>
+              ${s}
+            </option>
+          `).join('')}
+        </select>
+
+        <div style="margin-top:12px">
+          <label><b>डिलीवरी की तारीख और समय:</b></label>
+
+          <input
+            type="datetime-local"
+            id="delivery-${o.id}"
+            value="${esc(o.delivery_estimate || '')}"
+            style="display:block;width:100%;margin:8px 0;padding:10px"
+          >
+
+          <button onclick="confirmAndWhatsApp('${o.id}')">
+            Confirm + WhatsApp
+          </button>
+
+          <button class="secondary"
+            onclick="updateDeliveryAndWhatsApp('${o.id}')">
+            समय अपडेट + WhatsApp
+          </button>
+        </div>
+
+        <p>
+          <b>पहले से तय समय:</b>
+          ${esc(formatDelivery(o.delivery_estimate))}
+        </p>
+      </div>
+    `;
+  }).join('');
+}
+
+// Admin: Update Order Status
+async function updateOrderStatus(id, status) {
+  if (!isAdmin) return;
+
+  const { error } = await db.from('orders')
+    .update({ status })
+    .eq('id', id);
+
+  if (error) {
+    alert('स्थिति अपडेट नहीं हुई: ' + error.message);
+    return;
+  }
+
+  alert('ऑर्डर की स्थिति अपडेट हो गई।');
+  await loadOrders();
+}
+
+// Build Customer WhatsApp Message
+function makeOrderMessage(order, items, delivery) {
+  const lines = items.map(i =>
+    `${i.product_name} x ${i.quantity} = ₹${i.unit_price * i.quantity}`
+  ).join('\n');
+
+  return `नमस्ते ${order.customer_name} जी! 🙏
+
+Mahaveer General Store में आपका ऑर्डर ${order.status === 'confirmed' ? 'कन्फर्म' : 'अपडेट'} हो गया है।
+
+ऑर्डर की जानकारी:
+${lines}
+
+कुल बिल: ₹${order.total_amount}
+
+अनुमानित डिलीवरी:
+${formatDelivery(delivery)}
+
+पता: ${order.address}
+
+हमसे खरीदारी करने के लिए धन्यवाद! 😊`;
+}
+
+// Open WhatsApp for Customer
+function openCustomerWhatsApp(order, items, delivery, newTab) {
+  let phone = String(order.phone || '').replace(/\D/g, '');
+
+  if (phone.length === 10) {
+    phone = '91' + phone;
+  }
+
+  if (!phone) {
+    alert('ग्राहक का मोबाइल नंबर सही नहीं है।');
+    return;
+  }
+
+  const msg = makeOrderMessage(order, items, delivery);
+  const url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+
+  if (newTab) {
+    newTab.location.href = url;
+  } else {
+    window.open(url, '_blank');
+  }
+}
+
+// Confirm Order and WhatsApp
+async function confirmAndWhatsApp(id) {
+  if (!isAdmin) return;
+
+  const order = adminOrdersCache.find(o => o.id === id);
+  if (!order) {
+    return alert('ऑर्डर नहीं मिला।');
+  }
+
+  const items = adminItemsCache.filter(i => i.order_id === id);
+  const delivery = $('delivery-' + id).value;
+
+  if (!delivery) {
+    return alert('पहले डिलीवरी की तारीख और समय चुनें।');
+  }
+
+  const tab = window.open('about:blank', '_blank');
+
+  if (!tab) {
+    return alert('WhatsApp खोलने के लिए Pop-up अनुमति दें।');
+  }
+
+  const { error } = await db.from('orders')
+    .update({
+      status: 'confirmed',
+      delivery_estimate: delivery
+    })
+    .eq('id', id);
+
+  if (error) {
+    tab.close();
+    alert('ऑर्डर अपडेट नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  order.status = 'confirmed';
+  order.delivery_estimate = delivery;
+
+  openCustomerWhatsApp(order, items, delivery, tab);
+
+  alert('ऑर्डर Confirm हो गया। WhatsApp पर मैसेज भेजने के लिए खुल गया है।');
+
+  await loadOrders();
+}
+
+// Update Delivery Time and WhatsApp
+async function updateDeliveryAndWhatsApp(id) {
+  if (!isAdmin) return;
+
+  const order = adminOrdersCache.find(o => o.id === id);
+  if (!order) {
+    return alert('ऑर्डर नहीं मिला।');
+  }
+
+  const items = adminItemsCache.filter(i => i.order_id === id);
+  const delivery = $('delivery-' + id).value;
+
+  if (!delivery) {
+    return alert('नई डिलीवरी तारीख और समय चुनें।');
+  }
+
+  const tab = window.open('about:blank', '_blank');
+
+  if (!tab) {
+    return alert('WhatsApp खोलने के लिए Pop-up अनुमति दें।');
+  }
+
+  const { error } = await db.from('orders')
+    .update({ delivery_estimate: delivery })
+    .eq('id', id);
+
+  if (error) {
+    tab.close();
+    alert('समय अपडेट नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  order.delivery_estimate = delivery;
+
+  openCustomerWhatsApp(order, items, delivery, tab);
+
+  alert('डिलीवरी समय अपडेट हो गया। WhatsApp मैसेज खुल गया है।');
+
+  await loadOrders();
+}
+
+// Start App
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+(async () => {
+  await checkAdmin();
+  await loadProducts();
+  await loadOrders();
+})();
