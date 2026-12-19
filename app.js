@@ -44,7 +44,7 @@ adminBox.insertBefore(loginBox, adminFields);
 adminFields.style.display = 'none';
 adminList.style.display = 'none';
 
-// Customer location option
+// Customer Location
 const addressField = $('custAddress');
 
 const locationBox = document.createElement('div');
@@ -79,7 +79,7 @@ $('getLocation').onclick = () => {
       $('getLocation').textContent = '✓ Location Selected';
       $('getLocation').disabled = false;
     },
-    error => {
+    () => {
       customerLatitude = null;
       customerLongitude = null;
 
@@ -99,7 +99,7 @@ $('getLocation').onclick = () => {
   );
 };
 
-// Only one customer order button
+// Customer Order Button
 const oldWhatsAppButton = $('whatsappOrder');
 oldWhatsAppButton.style.display = 'none';
 
@@ -108,7 +108,7 @@ directButton.id = 'directOrder';
 directButton.textContent = 'Order करें';
 oldWhatsAppButton.insertAdjacentElement('afterend', directButton);
 
-// Admin Orders section
+// Admin Orders Section
 const ordersBox = document.createElement('section');
 ordersBox.className = 'panel';
 ordersBox.innerHTML = `
@@ -401,7 +401,7 @@ $('addProduct').onclick = async () => {
   alert('सामान ऑनलाइन सेव हो गया।');
 };
 
-// Customer Direct Order
+// Customer Order + WhatsApp
 directButton.onclick = async () => {
   const ids = Object.keys(cart);
 
@@ -417,10 +417,27 @@ directButton.onclick = async () => {
     return alert('नाम, मोबाइल और पूरा पता भरें।');
   }
 
+  if (!/^[6-9]\d{9}$/.test(phone)) {
+    return alert('सही 10 अंकों का मोबाइल नंबर भरें।');
+  }
+
   const items = ids.map(id => ({
     product_id: id,
     quantity: cart[id]
   }));
+
+  const orderLines = ids.map(id => {
+    const p = products.find(x => x.id === id);
+    return `${p.name} x ${cart[id]} = ₹${p.price * cart[id]}`;
+  }).join('\n');
+
+  const orderTotal = ids.reduce((sum, id) => {
+    const p = products.find(x => x.id === id);
+    return sum + (p ? p.price * cart[id] : 0);
+  }, 0);
+
+  // WhatsApp tab पहले खोलें
+  const whatsappTab = window.open('about:blank', '_blank');
 
   directButton.disabled = true;
   directButton.textContent = 'ऑर्डर भेजा जा रहा है...';
@@ -438,10 +455,39 @@ directButton.onclick = async () => {
   directButton.textContent = 'Order करें';
 
   if (error) {
+    if (whatsappTab) whatsappTab.close();
     alert('ऑर्डर नहीं हुआ: ' + error.message);
     await loadProducts();
     return;
   }
+
+  let locationText = 'GPS Location नहीं दी गई।';
+
+  if (customerLatitude !== null && customerLongitude !== null) {
+    locationText =
+      `ग्राहक की Current Location:\nhttps://www.google.com/maps?q=${customerLatitude},${customerLongitude}`;
+  }
+
+  const message = `🛒 नया ऑर्डर - Mahaveer General Store
+
+Order ID: ${data}
+
+ग्राहक का नाम: ${name}
+मोबाइल नंबर: ${phone}
+पूरा पता: ${address}
+
+ऑर्डर का सामान:
+${orderLines}
+
+कुल बिल: ₹${orderTotal}
+
+${locationText}
+
+Payment: Cash on Delivery`;
+
+  const whatsappURL =
+    'https://wa.me/918239282634?text=' +
+    encodeURIComponent(message);
 
   cart = {};
   customerLatitude = null;
@@ -457,7 +503,13 @@ directButton.onclick = async () => {
   $('locationMessage').textContent = 'GPS Location वैकल्पिक है।';
   $('getLocation').textContent = '📍 मेरी Current Location चुनें';
 
-  alert('Order Successfully Done');
+  alert('Order Successfully Done! WhatsApp में Send दबाकर ऑर्डर भेजें।');
+
+  if (whatsappTab) {
+    whatsappTab.location.href = whatsappURL;
+  } else {
+    window.location.href = whatsappURL;
+  }
 };
 
 // Format Delivery Time
