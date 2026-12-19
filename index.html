@@ -10,4 +10,9 @@
 <div class="fields"><input id="custName" placeholder="आपका नाम"><input id="custPhone" placeholder="मोबाइल नंबर" inputmode="tel"><textarea id="custAddress" placeholder="पूरा पता / डिलीवरी लोकेशन"></textarea><button id="whatsappOrder">WhatsApp पर Order भेजें</button></div></section>
 <section id="admin" class="panel hidden"><h2>Admin Panel</h2><p class="hint">यह शुरुआती डेमो है। अभी प्रोडक्ट इसी फोन के ब्राउज़र में सेव होंगे। सभी ग्राहकों के ऑर्डर एक जगह देखने के लिए बाद में cloud database जोड़ेंगे।</p>
 <div class="fields"><input id="pName" placeholder="Product का नाम"><input id="pPrice" type="number" min="0" placeholder="कीमत ₹"><input id="pCategory" placeholder="Category"><input id="pStock" type="number" min="0" placeholder="Stock"><button id="addProduct">Product जोड़ें</button></div><div id="adminProducts"></div><button id="resetDemo" class="secondary">Demo सामान वापस लाएँ</button></section>
-</main><footer>© Mahaveer General Store</footer><script src="app.js"></script></body></html>
+</main>
+<footer>© Mahaveer General Store</footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="app.js"></script>
+</body>
+</html>
