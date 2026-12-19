@@ -10,6 +10,8 @@ let products = [];
 let cart = {};
 let category = 'सभी';
 let isAdmin = false;
+let adminOrdersCache = [];
+let adminItemsCache = [];
 
 const adminBox = $('admin');
 const adminFields = adminBox.querySelector('.fields');
@@ -129,7 +131,7 @@ $('adminLogout').onclick = async () => {
   await loadProducts();
 };
 
-// Load products from online database
+// Load products
 async function loadProducts() {
   let query = db.from('products').select('*');
 
@@ -259,7 +261,7 @@ function renderCart() {
   }, 0);
 }
 
-// Hide product instead of deleting its order history
+// Hide product
 async function removeP(id) {
   if (!isAdmin || !confirm('यह सामान सूची से हटाना है?')) return;
 
@@ -314,7 +316,7 @@ $('addProduct').onclick = async () => {
   alert('सामान ऑनलाइन सेव हो गया।');
 };
 
-// WhatsApp order
+// WhatsApp order from customer
 $('whatsappOrder').onclick = () => {
   const ids = Object.keys(cart);
 
@@ -390,6 +392,24 @@ directButton.onclick = async () => {
   alert('आपका ऑर्डर सफलतापूर्वक भेज दिया गया है। Order ID: ' + data);
 };
 
+// Format delivery time for WhatsApp
+function formatDelivery(value) {
+  if (!value) return 'डिलीवरी समय अभी तय नहीं हुआ है।';
+
+  const d = new Date(value);
+
+  if (isNaN(d.getTime())) return value;
+
+  return d.toLocaleString('hi-IN', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+}
+
 // Admin: show customer orders
 async function loadOrders() {
   if (!isAdmin) return;
@@ -424,8 +444,11 @@ async function loadOrders() {
     return;
   }
 
+  adminOrdersCache = orders;
+  adminItemsCache = allItems || [];
+
   box.innerHTML = orders.map(o => {
-    const items = (allItems || []).filter(i => i.order_id === o.id);
+    const items = adminItemsCache.filter(i => i.order_id === o.id);
 
     return `
       <div class="adminrow" style="display:block;padding:12px;margin:10px 0">
@@ -433,6 +456,7 @@ async function loadOrders() {
         <b>ग्राहक:</b> ${esc(o.customer_name)}<br>
         <b>मोबाइल:</b> ${esc(o.phone)}<br>
         <b>पता:</b> ${esc(o.address)}<br>
+
         <b>सामान:</b>
         <ul>
           ${items.map(i => `
@@ -440,13 +464,38 @@ async function loadOrders() {
             = ₹${i.unit_price * i.quantity}</li>
           `).join('')}
         </ul>
+
         <b>कुल बिल: ₹${o.total_amount}</b><br>
+
         <b>स्थिति:</b>
         <select onchange="updateOrderStatus('${o.id}',this.value)">
           ${['pending','confirmed','delivered','cancelled'].map(s =>
             `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`
           ).join('')}
         </select>
+
+        <div style="margin-top:12px">
+          <label><b>डिलीवरी की तारीख और समय:</b></label>
+          <input
+            type="datetime-local"
+            id="delivery-${o.id}"
+            value="${esc(o.delivery_estimate || '')}"
+            style="display:block;width:100%;margin:8px 0;padding:10px"
+          >
+
+          <button onclick="confirmAndWhatsApp('${o.id}')">
+            Confirm + WhatsApp
+          </button>
+
+          <button class="secondary"
+            onclick="updateDeliveryAndWhatsApp('${o.id}')">
+            समय अपडेट + WhatsApp
+          </button>
+        </div>
+
+        <p><b>पहले से तय समय:</b>
+          ${esc(formatDelivery(o.delivery_estimate))}
+        </p>
       </div>
     `;
   }).join('');
@@ -466,6 +515,132 @@ async function updateOrderStatus(id, status) {
   }
 
   alert('ऑर्डर की स्थिति अपडेट हो गई।');
+  await loadOrders();
+}
+
+// Build customer WhatsApp message
+function makeOrderMessage(order, items, delivery) {
+  const lines = items.map(i =>
+    `${i.product_name} x ${i.quantity} = ₹${i.unit_price * i.quantity}`
+  ).join('\n');
+
+  return `नमस्ते ${order.customer_name} जी! 🙏
+
+Mahaveer General Store में आपका ऑर्डर ${order.status === 'confirmed' ? 'कन्फर्म' : 'अपडेट'} हो गया है।
+
+ऑर्डर की जानकारी:
+${lines}
+
+कुल बिल: ₹${order.total_amount}
+
+अनुमानित डिलीवरी:
+${formatDelivery(delivery)}
+
+पता: ${order.address}
+
+हमसे खरीदारी करने के लिए धन्यवाद! 😊`;
+}
+
+// Open WhatsApp for customer
+function openCustomerWhatsApp(order, items, delivery, newTab) {
+  let phone = String(order.phone || '').replace(/\D/g, '');
+
+  if (phone.length === 10) phone = '91' + phone;
+
+  if (!phone) {
+    alert('ग्राहक का मोबाइल नंबर सही नहीं है।');
+    return;
+  }
+
+  const msg = makeOrderMessage(order, items, delivery);
+  const url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+
+  if (newTab) {
+    newTab.location.href = url;
+  } else {
+    window.open(url, '_blank');
+  }
+}
+
+// Confirm order and send WhatsApp
+async function confirmAndWhatsApp(id) {
+  if (!isAdmin) return;
+
+  const order = adminOrdersCache.find(o => o.id === id);
+  if (!order) return alert('ऑर्डर नहीं मिला।');
+
+  const items = adminItemsCache.filter(i => i.order_id === id);
+  const delivery = $('delivery-' + id).value;
+
+  if (!delivery) {
+    return alert('पहले डिलीवरी की तारीख और समय चुनें।');
+  }
+
+  const tab = window.open('about:blank', '_blank');
+
+  if (!tab) {
+    return alert('WhatsApp खोलने के लिए Pop-up अनुमति दें।');
+  }
+
+  const { error } = await db.from('orders')
+    .update({
+      status: 'confirmed',
+      delivery_estimate: delivery
+    })
+    .eq('id', id);
+
+  if (error) {
+    tab.close();
+    alert('ऑर्डर अपडेट नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  order.status = 'confirmed';
+  order.delivery_estimate = delivery;
+
+  openCustomerWhatsApp(order, items, delivery, tab);
+
+  alert('ऑर्डर Confirm हो गया। WhatsApp पर मैसेज भेजने के लिए खुल गया है।');
+
+  await loadOrders();
+}
+
+// Update delivery time and send WhatsApp
+async function updateDeliveryAndWhatsApp(id) {
+  if (!isAdmin) return;
+
+  const order = adminOrdersCache.find(o => o.id === id);
+  if (!order) return alert('ऑर्डर नहीं मिला।');
+
+  const items = adminItemsCache.filter(i => i.order_id === id);
+  const delivery = $('delivery-' + id).value;
+
+  if (!delivery) {
+    return alert('नई डिलीवरी तारीख और समय चुनें।');
+  }
+
+  const tab = window.open('about:blank', '_blank');
+
+  if (!tab) {
+    return alert('WhatsApp खोलने के लिए Pop-up अनुमति दें।');
+  }
+
+  const { error } = await db.from('orders')
+    .update({ delivery_estimate: delivery })
+    .eq('id', id);
+
+  if (error) {
+    tab.close();
+    alert('समय अपडेट नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  order.delivery_estimate = delivery;
+
+  openCustomerWhatsApp(order, items, delivery, tab);
+
+  alert('डिलीवरी समय अपडेट हो गया। WhatsApp मैसेज खुल गया है।');
+
   await loadOrders();
 }
 
