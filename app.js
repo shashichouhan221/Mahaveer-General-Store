@@ -1,5 +1,3 @@
-const WA = '918239282634';
-
 const SUPABASE_URL = 'https://yyobxkybuswhqhlogbzf.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_e0KJZl06OCJbK2SVAWqXFg_4vRBkmVW';
 
@@ -13,18 +11,24 @@ let isAdmin = false;
 let adminOrdersCache = [];
 let adminItemsCache = [];
 
+let customerLatitude = null;
+let customerLongitude = null;
+
 const adminBox = $('admin');
 const adminFields = adminBox.querySelector('.fields');
 const adminList = $('adminProducts');
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;',
-    '"': '&quot;', "'": '&#39;'
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
   })[c]);
 }
 
-// Admin login interface
+// Admin Login
 const loginBox = document.createElement('div');
 loginBox.className = 'fields';
 loginBox.innerHTML = `
@@ -40,13 +44,71 @@ adminBox.insertBefore(loginBox, adminFields);
 adminFields.style.display = 'none';
 adminList.style.display = 'none';
 
-// Direct order button
+// Customer location option
+const addressField = $('custAddress');
+
+const locationBox = document.createElement('div');
+locationBox.innerHTML = `
+  <button type="button" id="getLocation" class="secondary">
+    📍 मेरी Current Location चुनें
+  </button>
+  <p id="locationMessage" style="font-size:13px;color:#176b45">
+    GPS Location वैकल्पिक है।
+  </p>
+`;
+addressField.insertAdjacentElement('afterend', locationBox);
+
+$('getLocation').onclick = () => {
+  if (!navigator.geolocation) {
+    $('locationMessage').textContent =
+      'इस फोन में GPS Location सुविधा उपलब्ध नहीं है।';
+    return;
+  }
+
+  $('getLocation').disabled = true;
+  $('getLocation').textContent = 'Location प्राप्त हो रही है...';
+
+  navigator.geolocation.getCurrentPosition(
+    position => {
+      customerLatitude = position.coords.latitude;
+      customerLongitude = position.coords.longitude;
+
+      $('locationMessage').textContent =
+        '✓ Current Location सफलतापूर्वक चुन ली गई।';
+
+      $('getLocation').textContent = '✓ Location Selected';
+      $('getLocation').disabled = false;
+    },
+    error => {
+      customerLatitude = null;
+      customerLongitude = null;
+
+      $('getLocation').textContent =
+        '📍 मेरी Current Location चुनें';
+
+      $('getLocation').disabled = false;
+
+      $('locationMessage').textContent =
+        'Location नहीं मिली। आप पूरा पता लिखकर ऑर्डर कर सकते हैं।';
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 15000,
+      maximumAge: 0
+    }
+  );
+};
+
+// Only one customer order button
+const oldWhatsAppButton = $('whatsappOrder');
+oldWhatsAppButton.style.display = 'none';
+
 const directButton = document.createElement('button');
 directButton.id = 'directOrder';
-directButton.textContent = 'ऐप से Direct Order करें';
-$('whatsappOrder').insertAdjacentElement('afterend', directButton);
+directButton.textContent = 'Order करें';
+oldWhatsAppButton.insertAdjacentElement('afterend', directButton);
 
-// Admin order section
+// Admin Orders section
 const ordersBox = document.createElement('section');
 ordersBox.className = 'panel';
 ordersBox.innerHTML = `
@@ -60,7 +122,7 @@ function message(text) {
   $('loginMessage').textContent = text;
 }
 
-// Check admin login and permission
+// Check Admin
 async function checkAdmin() {
   const { data: { user } } = await db.auth.getUser();
 
@@ -93,10 +155,11 @@ async function checkAdmin() {
   ordersBox.style.display = 'block';
   $('adminLogout').style.display = 'block';
   $('adminLogin').style.display = 'none';
+
   message('Admin Login सफल हुआ।');
 }
 
-// Login
+// Admin Login
 $('adminLogin').onclick = async () => {
   const email = $('adminEmail').value.trim();
   const password = $('adminPassword').value;
@@ -108,30 +171,37 @@ $('adminLogin').onclick = async () => {
   message('Login हो रहा है...');
 
   const { error } = await db.auth.signInWithPassword({
-    email, password
+    email,
+    password
   });
 
-  if (error) return message('Login Error: ' + error.message);
+  if (error) {
+    return message('Login Error: ' + error.message);
+  }
 
   await checkAdmin();
   await loadProducts();
   await loadOrders();
 };
 
-// Logout
+// Admin Logout
 $('adminLogout').onclick = async () => {
   await db.auth.signOut();
+
   isAdmin = false;
   adminFields.style.display = 'none';
   adminList.style.display = 'none';
   ordersBox.style.display = 'none';
+
   $('adminLogout').style.display = 'none';
   $('adminLogin').style.display = 'block';
+
   message('Logout हो गया।');
+
   await loadProducts();
 };
 
-// Load products
+// Load Products
 async function loadProducts() {
   let query = db.from('products').select('*');
 
@@ -152,14 +222,14 @@ async function loadProducts() {
   render();
 }
 
-// Display products
+// Display Products
 function render() {
   const cats = ['सभी', ...new Set(products.map(p => p.category))];
 
-  $('categories').innerHTML = cats.map(c =>
-    `<button class="cat ${category === c ? 'active' : ''}"
-    data-c="${esc(c)}">${esc(c)}</button>`
-  ).join('');
+  $('categories').innerHTML = cats.map(c => `
+    <button class="cat ${category === c ? 'active' : ''}"
+      data-c="${esc(c)}">${esc(c)}</button>
+  `).join('');
 
   document.querySelectorAll('.cat').forEach(b => {
     b.onclick = () => {
@@ -180,7 +250,9 @@ function render() {
     <article class="product">
       <div class="emoji">🛍️</div>
       <h3>${esc(p.name)}</h3>
-      <div class="muted">${esc(p.category)} · स्टॉक ${p.stock}</div>
+      <div class="muted">
+        ${esc(p.category)} · स्टॉक ${p.stock}
+      </div>
       <div class="price">₹${p.price}</div>
       <button onclick="add('${p.id}')"
         ${p.stock <= 0 ? 'disabled' : ''}>
@@ -194,8 +266,10 @@ function render() {
   if (isAdmin) {
     adminList.innerHTML = products.map(p => `
       <div class="adminrow">
-        <span>${esc(p.name)}<br>
-        <small>₹${p.price} · स्टॉक ${p.stock}</small></span>
+        <span>
+          ${esc(p.name)}<br>
+          <small>₹${p.price} · स्टॉक ${p.stock}</small>
+        </span>
         <button class="secondary"
           onclick="removeP('${p.id}')">हटाएँ</button>
       </div>
@@ -203,7 +277,7 @@ function render() {
   }
 }
 
-// Add to cart
+// Add to Cart
 function add(id) {
   const p = products.find(x => x.id === id);
 
@@ -215,22 +289,27 @@ function add(id) {
   renderCart();
 }
 
-// Change quantity
+// Change Quantity
 function qty(id, d) {
   const p = products.find(x => x.id === id);
   if (!p) return;
 
   const next = (cart[id] || 0) + d;
 
-  if (next > p.stock) return alert('इतना स्टॉक उपलब्ध नहीं है।');
+  if (next > p.stock) {
+    return alert('इतना स्टॉक उपलब्ध नहीं है।');
+  }
 
-  if (next <= 0) delete cart[id];
-  else cart[id] = next;
+  if (next <= 0) {
+    delete cart[id];
+  } else {
+    cart[id] = next;
+  }
 
   renderCart();
 }
 
-// Cart display
+// Cart Display
 function renderCart() {
   const ids = Object.keys(cart);
 
@@ -261,7 +340,7 @@ function renderCart() {
   }, 0);
 }
 
-// Hide product
+// Hide Product
 async function removeP(id) {
   if (!isAdmin || !confirm('यह सामान सूची से हटाना है?')) return;
 
@@ -269,22 +348,26 @@ async function removeP(id) {
     .update({ is_active: false })
     .eq('id', id);
 
-  if (error) return alert('हटाया नहीं जा सका: ' + error.message);
+  if (error) {
+    return alert('हटाया नहीं जा सका: ' + error.message);
+  }
 
   delete cart[id];
   await loadProducts();
 }
 
-// Admin panel open/close
+// Admin Panel Open/Close
 $('adminToggle').onclick = () => {
   adminBox.classList.toggle('hidden');
 };
 
 $('search').oninput = render;
 
-// Add new product
+// Add New Product
 $('addProduct').onclick = async () => {
-  if (!isAdmin) return alert('पहले Admin Login करें।');
+  if (!isAdmin) {
+    return alert('पहले Admin Login करें।');
+  }
 
   const name = $('pName').value.trim();
   const price = Number($('pPrice').value);
@@ -306,7 +389,9 @@ $('addProduct').onclick = async () => {
     is_active: true
   });
 
-  if (error) return alert('सामान सेव नहीं हुआ: ' + error.message);
+  if (error) {
+    return alert('सामान सेव नहीं हुआ: ' + error.message);
+  }
 
   ['pName', 'pPrice', 'pCategory', 'pStock'].forEach(id => {
     $(id).value = '';
@@ -316,42 +401,13 @@ $('addProduct').onclick = async () => {
   alert('सामान ऑनलाइन सेव हो गया।');
 };
 
-// WhatsApp order from customer
-$('whatsappOrder').onclick = () => {
-  const ids = Object.keys(cart);
-
-  if (!ids.length) return alert('पहले Cart में सामान जोड़ें।');
-
-  const name = $('custName').value.trim();
-  const phone = $('custPhone').value.trim();
-  const addr = $('custAddress').value.trim();
-
-  if (!name || !phone || !addr) {
-    return alert('नाम, मोबाइल और पता भरें।');
-  }
-
-  const lines = ids.map(id => {
-    const p = products.find(x => x.id === id);
-    return `${p.name} x ${cart[id]} = ₹${p.price * cart[id]}`;
-  }).join('\n');
-
-  const msg = `Namaste Mahaveer General Store
-Order:
-${lines}
-कुल: ₹${$('total').textContent}
-नाम: ${name}
-मोबाइल: ${phone}
-पता: ${addr}`;
-
-  location.href =
-    `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
-};
-
-// Customer direct order
+// Customer Direct Order
 directButton.onclick = async () => {
   const ids = Object.keys(cart);
 
-  if (!ids.length) return alert('पहले Cart में सामान जोड़ें।');
+  if (!ids.length) {
+    return alert('पहले Cart में सामान जोड़ें।');
+  }
 
   const name = $('custName').value.trim();
   const phone = $('custPhone').value.trim();
@@ -373,11 +429,13 @@ directButton.onclick = async () => {
     p_customer_name: name,
     p_phone: phone,
     p_address: address,
-    p_items: items
+    p_items: items,
+    p_latitude: customerLatitude,
+    p_longitude: customerLongitude
   });
 
   directButton.disabled = false;
-  directButton.textContent = 'ऐप से Direct Order करें';
+  directButton.textContent = 'Order करें';
 
   if (error) {
     alert('ऑर्डर नहीं हुआ: ' + error.message);
@@ -386,13 +444,23 @@ directButton.onclick = async () => {
   }
 
   cart = {};
+  customerLatitude = null;
+  customerLongitude = null;
+
   renderCart();
   await loadProducts();
 
-  alert('आपका ऑर्डर सफलतापूर्वक भेज दिया गया है। Order ID: ' + data);
+  $('custName').value = '';
+  $('custPhone').value = '';
+  $('custAddress').value = '';
+
+  $('locationMessage').textContent = 'GPS Location वैकल्पिक है।';
+  $('getLocation').textContent = '📍 मेरी Current Location चुनें';
+
+  alert('Order Successfully Done');
 };
 
-// Format delivery time for WhatsApp
+// Format Delivery Time
 function formatDelivery(value) {
   if (!value) return 'डिलीवरी समय अभी तय नहीं हुआ है।';
 
@@ -410,7 +478,7 @@ function formatDelivery(value) {
   });
 }
 
-// Admin: show customer orders
+// Admin: Load Customer Orders
 async function loadOrders() {
   if (!isAdmin) return;
 
@@ -450,18 +518,30 @@ async function loadOrders() {
   box.innerHTML = orders.map(o => {
     const items = adminItemsCache.filter(i => i.order_id === o.id);
 
+    const locationHTML =
+      o.delivery_latitude != null && o.delivery_longitude != null
+        ? `<a href="https://www.google.com/maps?q=${o.delivery_latitude},${o.delivery_longitude}" target="_blank" rel="noopener">📍 Google Maps में Location देखें</a>`
+        : 'ग्राहक ने GPS Location नहीं भेजी।';
+
     return `
-      <div class="adminrow" style="display:block;padding:12px;margin:10px 0">
+      <div class="adminrow"
+        style="display:block;padding:12px;margin:10px 0">
+
         <b>Order ID:</b> ${esc(o.id)}<br>
         <b>ग्राहक:</b> ${esc(o.customer_name)}<br>
         <b>मोबाइल:</b> ${esc(o.phone)}<br>
         <b>पता:</b> ${esc(o.address)}<br>
 
+        <b>Current Location:</b><br>
+        ${locationHTML}<br><br>
+
         <b>सामान:</b>
         <ul>
           ${items.map(i => `
-            <li>${esc(i.product_name)} × ${i.quantity}
-            = ₹${i.unit_price * i.quantity}</li>
+            <li>
+              ${esc(i.product_name)} × ${i.quantity}
+              = ₹${i.unit_price * i.quantity}
+            </li>
           `).join('')}
         </ul>
 
@@ -469,13 +549,17 @@ async function loadOrders() {
 
         <b>स्थिति:</b>
         <select onchange="updateOrderStatus('${o.id}',this.value)">
-          ${['pending','confirmed','delivered','cancelled'].map(s =>
-            `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`
-          ).join('')}
+          ${['pending','confirmed','delivered','cancelled'].map(s => `
+            <option value="${s}"
+              ${o.status === s ? 'selected' : ''}>
+              ${s}
+            </option>
+          `).join('')}
         </select>
 
         <div style="margin-top:12px">
           <label><b>डिलीवरी की तारीख और समय:</b></label>
+
           <input
             type="datetime-local"
             id="delivery-${o.id}"
@@ -493,7 +577,8 @@ async function loadOrders() {
           </button>
         </div>
 
-        <p><b>पहले से तय समय:</b>
+        <p>
+          <b>पहले से तय समय:</b>
           ${esc(formatDelivery(o.delivery_estimate))}
         </p>
       </div>
@@ -501,7 +586,7 @@ async function loadOrders() {
   }).join('');
 }
 
-// Admin: update order status
+// Admin: Update Order Status
 async function updateOrderStatus(id, status) {
   if (!isAdmin) return;
 
@@ -518,7 +603,7 @@ async function updateOrderStatus(id, status) {
   await loadOrders();
 }
 
-// Build customer WhatsApp message
+// Build Customer WhatsApp Message
 function makeOrderMessage(order, items, delivery) {
   const lines = items.map(i =>
     `${i.product_name} x ${i.quantity} = ₹${i.unit_price * i.quantity}`
@@ -541,11 +626,13 @@ ${formatDelivery(delivery)}
 हमसे खरीदारी करने के लिए धन्यवाद! 😊`;
 }
 
-// Open WhatsApp for customer
+// Open WhatsApp for Customer
 function openCustomerWhatsApp(order, items, delivery, newTab) {
   let phone = String(order.phone || '').replace(/\D/g, '');
 
-  if (phone.length === 10) phone = '91' + phone;
+  if (phone.length === 10) {
+    phone = '91' + phone;
+  }
 
   if (!phone) {
     alert('ग्राहक का मोबाइल नंबर सही नहीं है।');
@@ -562,12 +649,14 @@ function openCustomerWhatsApp(order, items, delivery, newTab) {
   }
 }
 
-// Confirm order and send WhatsApp
+// Confirm Order and WhatsApp
 async function confirmAndWhatsApp(id) {
   if (!isAdmin) return;
 
   const order = adminOrdersCache.find(o => o.id === id);
-  if (!order) return alert('ऑर्डर नहीं मिला।');
+  if (!order) {
+    return alert('ऑर्डर नहीं मिला।');
+  }
 
   const items = adminItemsCache.filter(i => i.order_id === id);
   const delivery = $('delivery-' + id).value;
@@ -605,12 +694,14 @@ async function confirmAndWhatsApp(id) {
   await loadOrders();
 }
 
-// Update delivery time and send WhatsApp
+// Update Delivery Time and WhatsApp
 async function updateDeliveryAndWhatsApp(id) {
   if (!isAdmin) return;
 
   const order = adminOrdersCache.find(o => o.id === id);
-  if (!order) return alert('ऑर्डर नहीं मिला।');
+  if (!order) {
+    return alert('ऑर्डर नहीं मिला।');
+  }
 
   const items = adminItemsCache.filter(i => i.order_id === id);
   const delivery = $('delivery-' + id).value;
@@ -644,7 +735,7 @@ async function updateDeliveryAndWhatsApp(id) {
   await loadOrders();
 }
 
-// Start app
+// Start App
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
