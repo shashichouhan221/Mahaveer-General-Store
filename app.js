@@ -1,14 +1,300 @@
-const WA='918239282634';
-const demo=[['गेहूँ का आटा 5 kg',250,'आटा, दाल और चावल',10,'🌾'],['चावल 1 kg',65,'आटा, दाल और चावल',20,'🍚'],['अरहर दाल 1 kg',140,'आटा, दाल और चावल',12,'🫘'],['खाने का तेल 1 L',150,'तेल और घी',15,'🛢️'],['नमक 1 kg',22,'किराना और राशन',30,'🧂'],['बिस्कुट पैकेट',20,'बिस्कुट और नमकीन',25,'🍪'],['नमकीन पैकेट',50,'बिस्कुट और नमकीन',18,'🥨'],['कोल्ड ड्रिंक',40,'कोल्ड ड्रिंक',12,'🥤'],['नहाने का साबुन',35,'साबुन और शैम्पू',20,'🧼'],['अगरबत्ती',25,'पूजा सामग्री',15,'🪔']].map(x=>({name:x[0],price:x[1],category:x[2],stock:x[3],emoji:x[4]}));
-let products=JSON.parse(localStorage.getItem('mgs_products')||'null')||demo,cart={},category='सभी';
-const $=id=>document.getElementById(id),save=()=>localStorage.setItem('mgs_products',JSON.stringify(products));
-function render(){let cats=['सभी',...new Set(products.map(p=>p.category))];$('categories').innerHTML=cats.map(c=>`<button class="cat ${category===c?'active':''}" data-c="${c}">${c}</button>`).join('');document.querySelectorAll('.cat').forEach(b=>b.onclick=()=>{category=b.dataset.c;render()});let q=$('search').value.toLowerCase();let shown=products.filter(p=>(category==='सभी'||p.category===category)&&p.name.toLowerCase().includes(q));$('products').innerHTML=shown.map(p=>`<article class="product"><div class="emoji">${p.emoji||'🛍️'}</div><h3>${p.name}</h3><div class="muted">${p.category} · स्टॉक ${p.stock}</div><div class="price">₹${p.price}</div><button onclick="add('${encodeURIComponent(p.name)}')" ${p.stock<=0?'disabled':''}>Cart में जोड़ें</button></article>`).join('')||'कोई सामान नहीं मिला';renderCart();$('adminProducts').innerHTML=products.map(p=>`<div class="adminrow"><span>${p.name}<br><small>₹${p.price} · स्टॉक ${p.stock}</small></span><button class="secondary" onclick="removeP('${encodeURIComponent(p.name)}')">हटाएँ</button></div>`).join('')}
-function add(n){n=decodeURIComponent(n);let p=products.find(x=>x.name===n);if(!p||p.stock<=0)return alert('सामान उपलब्ध नहीं है');cart[n]=(cart[n]||0)+1;renderCart()}
-function qty(n,d){n=decodeURIComponent(n);cart[n]+=d;if(cart[n]<=0)delete cart[n];renderCart()}
-function renderCart(){let ns=Object.keys(cart);$('cartCount').textContent=ns.reduce((s,n)=>s+cart[n],0);$('cartItems').innerHTML=ns.length?ns.map(n=>{let p=products.find(x=>x.name===n);return `<div class="cartrow"><span>${n} × ${cart[n]}</span><span class="qty"><button onclick="qty('${encodeURIComponent(n)}',-1)">−</button><button onclick="qty('${encodeURIComponent(n)}',1)">+</button></span><b>₹${p.price*cart[n]}</b></div>`}).join(''):'अभी cart खाली है';$('total').textContent=ns.reduce((s,n)=>s+products.find(p=>p.name===n).price*cart[n],0)}
-function removeP(n){n=decodeURIComponent(n);products=products.filter(p=>p.name!==n);save();render()}
-$('search').oninput=render;$('adminToggle').onclick=()=>$('admin').classList.toggle('hidden');
-$('addProduct').onclick=()=>{let name=$('pName').value.trim(),price=Number($('pPrice').value),cat=$('pCategory').value.trim(),stock=Number($('pStock').value);if(!name||!cat||$('pPrice').value===''||price<0)return alert('नाम, कीमत और category भरें');products.push({name,price,category:cat,stock:stock||0,emoji:'🛍️'});save();['pName','pPrice','pCategory','pStock'].forEach(id=>$(id).value='');render()};
-$('resetDemo').onclick=()=>{if(confirm('Demo सामान वापस लाएँ?')){products=demo;save();render()}};
-$('whatsappOrder').onclick=()=>{let ns=Object.keys(cart);if(!ns.length)return alert('पहले cart में सामान जोड़ें');let name=$('custName').value.trim(),phone=$('custPhone').value.trim(),addr=$('custAddress').value.trim();if(!name||!phone||!addr)return alert('नाम, मोबाइल और पता भरें');let total=ns.reduce((s,n)=>s+products.find(p=>p.name===n).price*cart[n],0);let lines=ns.map(n=>{let p=products.find(x=>x.name===n);return `${n} x ${cart[n]} = ₹${p.price*cart[n]}`}).join('\n');let msg=`Namaste Mahaveer General Store,%0AOrder:%0A${encodeURIComponent(lines)}%0Aकुल: ₹${total}%0Aनाम: ${encodeURIComponent(name)}%0Aमोबाइल: ${encodeURIComponent(phone)}%0Aपता: ${encodeURIComponent(addr)}`;location.href=`https://wa.me/${WA}?text=${msg}`};
-if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));render();
+
+const WA = '918239282634';
+
+const SUPABASE_URL = 'https://yyobxkybuswhqhlogbzf.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_e0KJZl06OCJbK2SVAWqXFg_4vRBkmVW';
+
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+
+let products = [];
+let cart = {};
+let category = 'सभी';
+let isAdmin = false;
+
+const adminBox = $('admin');
+const adminFields = adminBox.querySelector('.fields');
+const adminList = $('adminProducts');
+const resetButton = $('resetDemo');
+
+resetButton.style.display = 'none';
+
+const loginBox = document.createElement('div');
+loginBox.className = 'fields';
+loginBox.innerHTML = `
+  <h3>Admin Login</h3>
+  <input id="adminEmail" type="email" placeholder="Admin Email">
+  <input id="adminPassword" type="password" placeholder="Password">
+  <button id="adminLogin">Login</button>
+  <button id="adminLogout" class="secondary" style="display:none">Logout</button>
+  <p id="loginMessage"></p>
+`;
+adminBox.insertBefore(loginBox, adminFields);
+
+adminFields.style.display = 'none';
+adminList.style.display = 'none';
+
+function message(text) {
+  $('loginMessage').textContent = text;
+}
+
+async function checkAdmin() {
+  const { data: { user } } = await db.auth.getUser();
+
+  if (!user) {
+    isAdmin = false;
+    adminFields.style.display = 'none';
+    adminList.style.display = 'none';
+    $('adminLogout').style.display = 'none';
+    $('adminLogin').style.display = 'block';
+    return;
+  }
+
+  const { data, error } = await db
+    .from('admin_users')
+    .select('user_id')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (error || !data) {
+    isAdmin = false;
+    await db.auth.signOut();
+    message('इस अकाउंट को Admin अनुमति नहीं मिली है।');
+    return;
+  }
+
+  isAdmin = true;
+  adminFields.style.display = 'flex';
+  adminList.style.display = 'block';
+  $('adminLogout').style.display = 'block';
+  $('adminLogin').style.display = 'none';
+  message('Admin Login सफल हुआ।');
+  await loadProducts();
+}
+
+$('adminLogin').onclick = async () => {
+  const email = $('adminEmail').value.trim();
+  const password = $('adminPassword').value;
+
+  if (!email || !password) return message('Email और Password भरें।');
+
+  message('Login हो रहा है...');
+
+  const { error } = await db.auth.signInWithPassword({
+    email,
+    password
+  });
+
+  if (error) return message('Login नहीं हुआ: ' + error.message);
+
+  await checkAdmin();
+};
+
+$('adminLogout').onclick = async () => {
+  await db.auth.signOut();
+  isAdmin = false;
+  adminFields.style.display = 'none';
+  adminList.style.display = 'none';
+  $('adminLogout').style.display = 'none';
+  $('adminLogin').style.display = 'block';
+  message('Logout हो गया।');
+};
+
+async function loadProducts() {
+  let query = db.from('products').select('*');
+
+  if (!isAdmin) query = query.eq('is_active', true);
+
+  const { data, error } = await query.order('created_at', {
+    ascending: false
+  });
+
+  if (error) {
+    alert('सामान लोड नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  products = data || [];
+  render();
+}
+
+function render() {
+  const cats = ['सभी', ...new Set(products.map(p => p.category))];
+
+  $('categories').innerHTML = cats.map(c =>
+    `<button class="cat ${category === c ? 'active' : ''}" data-c="${c}">${c}</button>`
+  ).join('');
+
+  document.querySelectorAll('.cat').forEach(b => {
+    b.onclick = () => {
+      category = b.dataset.c;
+      render();
+    };
+  });
+
+  const q = $('search').value.toLowerCase();
+
+  const shown = products.filter(p =>
+    (category === 'सभी' || p.category === category) &&
+    p.name.toLowerCase().includes(q)
+  );
+
+  $('products').innerHTML = shown.map(p => `
+    <article class="product">
+      <div class="emoji">🛍️</div>
+      <h3>${p.name}</h3>
+      <div class="muted">${p.category} · स्टॉक ${p.stock}</div>
+      <div class="price">₹${p.price}</div>
+      <button onclick="add('${p.id}')" ${p.stock <= 0 ? 'disabled' : ''}>
+        Cart में जोड़ें
+      </button>
+    </article>
+  `).join('') || 'अभी सामान उपलब्ध नहीं है।';
+
+  renderCart();
+
+  if (isAdmin) {
+    adminList.innerHTML = products.map(p => `
+      <div class="adminrow">
+        <span>${p.name}<br><small>₹${p.price} · स्टॉक ${p.stock}</small></span>
+        <button class="secondary" onclick="removeP('${p.id}')">हटाएँ</button>
+      </div>
+    `).join('');
+  }
+}
+
+function add(id) {
+  const p = products.find(x => x.id === id);
+
+  if (!p || (cart[id] || 0) >= p.stock) {
+    return alert('इतना सामान उपलब्ध नहीं है।');
+  }
+
+  cart[id] = (cart[id] || 0) + 1;
+  renderCart();
+}
+
+function qty(id, d) {
+  cart[id] = (cart[id] || 0) + d;
+  if (cart[id] <= 0) delete cart[id];
+  renderCart();
+}
+
+function renderCart() {
+  const ids = Object.keys(cart);
+
+  $('cartCount').textContent = ids.reduce((s, id) => s + cart[id], 0);
+
+  $('cartItems').innerHTML = ids.length
+    ? ids.map(id => {
+        const p = products.find(x => x.id === id);
+        if (!p) return '';
+
+        return `
+          <div class="cartrow">
+            <span>${p.name} × ${cart[id]}</span>
+            <span class="qty">
+              <button onclick="qty('${id}',-1)">−</button>
+              <button onclick="qty('${id}',1)">+</button>
+            </span>
+            <b>₹${p.price * cart[id]}</b>
+          </div>
+        `;
+      }).join('')
+    : 'अभी cart खाली है।';
+
+  $('total').textContent = ids.reduce((s, id) => {
+    const p = products.find(x => x.id === id);
+    return s + (p ? p.price * cart[id] : 0);
+  }, 0);
+}
+
+async function removeP(id) {
+  if (!isAdmin || !confirm('यह सामान हटाना है?')) return;
+
+  const { error } = await db.from('products').delete().eq('id', id);
+
+  if (error) return alert('हटाया नहीं जा सका: ' + error.message);
+
+  delete cart[id];
+  await loadProducts();
+}
+
+$('adminToggle').onclick = () => {
+  adminBox.classList.toggle('hidden');
+};
+
+$('search').oninput = render;
+
+$('addProduct').onclick = async () => {
+  if (!isAdmin) return alert('पहले Admin Login करें।');
+
+  const name = $('pName').value.trim();
+  const price = Number($('pPrice').value);
+  const cat = $('pCategory').value.trim();
+  const stock = Number($('pStock').value);
+
+  if (!name || !cat || $('pPrice').value === '' ||
+      $('pStock').value === '' || price < 0 || stock < 0) {
+    return alert('नाम, कीमत, Category और Stock भरें।');
+  }
+
+  const { error } = await db.from('products').insert({
+    name,
+    price,
+    category: cat,
+    stock,
+    is_active: true
+  });
+
+  if (error) return alert('सामान सेव नहीं हुआ: ' + error.message);
+
+  ['pName', 'pPrice', 'pCategory', 'pStock'].forEach(id => {
+    $(id).value = '';
+  });
+
+  await loadProducts();
+  alert('सामान ऑनलाइन सेव हो गया।');
+};
+
+$('whatsappOrder').onclick = () => {
+  const ids = Object.keys(cart);
+
+  if (!ids.length) return alert('पहले Cart में सामान जोड़ें।');
+
+  const name = $('custName').value.trim();
+  const phone = $('custPhone').value.trim();
+  const addr = $('custAddress').value.trim();
+
+  if (!name || !phone || !addr) {
+    return alert('नाम, मोबाइल और पता भरें।');
+  }
+
+  const lines = ids.map(id => {
+    const p = products.find(x => x.id === id);
+    return `${p.name} x ${cart[id]} = ₹${p.price * cart[id]}`;
+  }).join('\n');
+
+  const total = $('total').textContent;
+
+  const msg = `Namaste Mahaveer General Store
+Order:
+${lines}
+कुल: ₹${total}
+नाम: ${name}
+मोबाइल: ${phone}
+पता: ${addr}`;
+
+  location.href = `https://wa.me/${WA}?text=${encodeURIComponent(msg)}`;
+};
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+(async () => {
+  await checkAdmin();
+  await loadProducts();
+})();
