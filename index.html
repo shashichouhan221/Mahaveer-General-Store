@@ -1,18 +1,217 @@
+
 <!doctype html>
-<html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#176b45"><title>Mahaveer General Store</title><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="style.css"></head>
+<html lang="hi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#176b45">
+  <meta name="description" content="Mahaveer General Store - Online Grocery Shopping, Jawad">
+  <title>Mahaveer General Store | Jawad</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+
 <body>
-<header><div class="brand"><div class="logo">🛒</div><div><h1>Mahaveer General Store</h1><p>Jawab Bus Stand, Jawad · लगभग 30 km delivery</p></div></div><input id="search" placeholder="सामान खोजें..."></header>
-<main><div class="notice">ऑर्डर के लिए WhatsApp: <b>8239282634</b></div>
-<nav id="categories" class="categories"></nav>
-<div class="section-title"><h2>सामान की सूची</h2><button id="adminToggle" class="secondary">Admin Panel</button></div>
-<div id="products" class="products"></div>
-<section class="panel"><h2>आपका Cart (<span id="cartCount">0</span>)</h2><div id="cartItems">अभी cart खाली है।</div><div class="total">कुल: ₹<span id="total">0</span></div>
-<div class="fields"><input id="custName" placeholder="आपका नाम"><input id="custPhone" placeholder="मोबाइल नंबर" inputmode="tel"><textarea id="custAddress" placeholder="पूरा पता / डिलीवरी लोकेशन"></textarea><button id="whatsappOrder">WhatsApp पर Order भेजें</button></div></section>
-<section id="admin" class="panel hidden"><h2>Admin Panel</h2><p class="hint">यह शुरुआती डेमो है। अभी प्रोडक्ट इसी फोन के ब्राउज़र में सेव होंगे। सभी ग्राहकों के ऑर्डर एक जगह देखने के लिए बाद में cloud database जोड़ेंगे।</p>
-<div class="fields"><input id="pName" placeholder="Product का नाम"><input id="pPrice" type="number" min="0" placeholder="कीमत ₹"><input id="pCategory" placeholder="Category"><input id="pStock" type="number" min="0" placeholder="Stock"><button id="addProduct">Product जोड़ें</button></div><div id="adminProducts"></div><button id="resetDemo" class="secondary">Demo सामान वापस लाएँ</button></section>
+
+<header class="site-header">
+  <div class="header-inner">
+
+    <div class="brand">
+      <div class="logo">🛒</div>
+      <div class="brand-info">
+        <h1>Mahaveer General Store</h1>
+        <p>आपकी अपनी भरोसेमंद दुकान</p>
+      </div>
+    </div>
+
+    <div class="header-location">
+      <span>📍</span>
+      <div>
+        <small>हमारी दुकान</small>
+        <strong>Jawad Bus Stand, Jawad</strong>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <span>⌕</span>
+      <input id="search" type="search"
+        placeholder="आप क्या ढूँढ रहे हैं?">
+    </div>
+
+  </div>
+</header>
+
+<main>
+
+  <section class="hero">
+    <div class="hero-content">
+      <span class="hero-tag">WELCOME TO OUR STORE</span>
+      <h2>आपकी जरूरत का हर सामान,<br>अब आपके मोबाइल पर!</h2>
+      <p>घर बैठे सामान चुनें और आसानी से ऑर्डर करें।</p>
+      <div class="hero-points">
+        <span>✓ आसान ऑर्डर</span>
+        <span>✓ घर तक डिलीवरी</span>
+        <span>✓ Cash on Delivery</span>
+      </div>
+    </div>
+    <div class="hero-art">🛍️</div>
+  </section>
+
+  <section class="delivery-strip">
+    <div class="delivery-icon">🚚</div>
+    <div>
+      <strong>घर तक डिलीवरी की सुविधा</strong>
+      <p>Jawad और आसपास लगभग 30 km तक</p>
+    </div>
+    <div class="delivery-arrow">→</div>
+  </section>
+
+  <section class="shop-section">
+    <div class="section-heading">
+      <div>
+        <span class="eyebrow">EXPLORE PRODUCTS</span>
+        <h2>सामान की कैटेगरी</h2>
+      </div>
+    </div>
+
+    <nav id="categories" class="categories"></nav>
+  </section>
+
+  <section class="shop-section">
+    <div class="section-heading">
+      <div>
+        <span class="eyebrow">OUR COLLECTION</span>
+        <h2>आपके लिए सामान</h2>
+        <p>अपनी जरूरत का सामान चुनें।</p>
+      </div>
+
+      <button id="adminToggle" class="admin-toggle">
+        ⚙ Admin
+      </button>
+    </div>
+
+    <div id="products" class="products"></div>
+  </section>
+
+  <section class="panel cart-panel" id="shoppingCart">
+
+    <div class="section-heading">
+      <div>
+        <span class="eyebrow">YOUR SHOPPING</span>
+        <h2>🛒 आपका Cart</h2>
+      </div>
+      <span class="cart-count">
+        <span id="cartCount">0</span> Items
+      </span>
+    </div>
+
+    <div id="cartItems">अभी Cart खाली है।</div>
+
+    <div class="cart-total">
+      <span>कुल बिल</span>
+      <strong>₹<span id="total">0</span></strong>
+    </div>
+
+    <div class="checkout-heading">
+      <h3>डिलीवरी की जानकारी</h3>
+      <p>अपना सही मोबाइल नंबर और पता भरें।</p>
+    </div>
+
+    <div class="fields">
+      <label>
+        आपका नाम
+        <input id="custName" placeholder="अपना नाम लिखें">
+      </label>
+
+      <label>
+        मोबाइल नंबर
+        <input id="custPhone" type="tel"
+          inputmode="numeric" maxlength="10"
+          placeholder="10 अंकों का मोबाइल नंबर">
+      </label>
+
+      <label>
+        पूरा डिलीवरी पता
+        <textarea id="custAddress"
+          placeholder="मकान नंबर, गली, मोहल्ला और शहर लिखें"></textarea>
+      </label>
+
+      <button id="whatsappOrder" type="button">
+        WhatsApp पर Order भेजें
+      </button>
+    </div>
+
+    <div class="payment-note">
+      <span>💵</span>
+      <div>
+        <strong>Cash on Delivery</strong>
+        <p>सामान मिलने पर भुगतान करें।</p>
+      </div>
+    </div>
+
+  </section>
+
+  <section id="admin" class="panel admin-panel hidden">
+
+    <div class="section-heading">
+      <div>
+        <span class="eyebrow">STORE MANAGEMENT</span>
+        <h2>⚙ Admin Dashboard</h2>
+      </div>
+    </div>
+
+    <div class="fields">
+      <h3>नया सामान जोड़ें</h3>
+
+      <label>
+        Product का नाम
+        <input id="pName" placeholder="सामान का नाम">
+      </label>
+
+      <label>
+        कीमत ₹
+        <input id="pPrice" type="number" min="0"
+          placeholder="कीमत">
+      </label>
+
+      <label>
+        Category
+        <input id="pCategory" placeholder="Category">
+      </label>
+
+      <label>
+        Stock
+        <input id="pStock" type="number" min="0"
+          placeholder="उपलब्ध मात्रा">
+      </label>
+
+      <button id="addProduct" type="button">
+        + Product जोड़ें
+      </button>
+    </div>
+
+    <div id="adminProducts"></div>
+
+    <button id="resetDemo" class="secondary" type="button">
+      Demo सामान वापस लाएँ
+    </button>
+
+  </section>
+
 </main>
-<footer>© Mahaveer General Store</footer>
+
+<footer class="site-footer">
+  <div class="footer-brand">🛒 Mahaveer General Store</div>
+  <p>आपकी अपनी भरोसेमंद दुकान</p>
+  <p>📍 Jawad Bus Stand, Jawad</p>
+  <p>WhatsApp: 8239282634</p>
+  <div class="footer-bottom">
+    © Mahaveer General Store. All Rights Reserved.
+  </div>
+</footer>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="app.js"></script>
+
 </body>
 </html>
