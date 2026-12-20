@@ -1561,3 +1561,279 @@ document.querySelectorAll(
         loadOrders();
     });
 });
+
+/* =========================================
+   FINAL ORDER MANAGEMENT SYSTEM
+========================================= */
+
+// ऑर्डर लोड और सभी स्टेटस अपडेट
+loadOrders = async function (silent = false) {
+  if (!isAdmin) return;
+
+  setupAdminOrders();
+
+  const list = $('ordersList');
+  if (!list) return;
+
+  if (!silent) list.innerHTML = 'Orders लोड हो रहे हैं...';
+
+  const { data: orders, error } = await db
+    .from('orders')
+    .select('*, order_items(*)')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error(error);
+    if (!silent) list.innerHTML = 'Orders लोड नहीं हुए।';
+    return;
+  }
+
+  adminOrdersCache = orders || [];
+
+  renderOrderSummary();
+  renderOrderBusiness();
+
+  // स्टेटस टैब का क्रम
+  const tabBox = document.querySelector('#adminPortal .order-tabs');
+  if (tabBox) {
+    ['pending', 'cancelled', 'confirmed', 'delivered'].forEach(status => {
+      const button = tabBox.querySelector(
+        `[data-order-status="${status}"]`
+      );
+      if (button) tabBox.appendChild(button);
+    });
+  }
+
+  if (!adminOrdersCache.length) {
+    list.innerHTML = 'अभी कोई Order नहीं है।';
+    return;
+  }
+
+  list.innerHTML = `
+    <h3>📦 Order Management</h3>
+    ${adminOrdersCache.map(order => {
+      const status = order.status;
+
+      const items = (order.order_items || []).map(item =>
+        `<li>${esc(item.product_name)} × ${item.quantity}
+        = ₹${money(Number(item.unit_price) * Number(item.quantity))}</li>`
+      ).join('');
+
+      const gps = order.delivery_latitude && order.delivery_longitude
+        ? `<a target="_blank" href="https://www.google.com/maps?q=${order.delivery_latitude},${order.delivery_longitude}">📍 Location देखें</a>`
+        : 'Location उपलब्ध नहीं';
+
+      let actions = '';
+
+      if (status === 'pending') {
+        actions = `
+          <details>
+            <summary>Manage Order ▼</summary>
+            <div class="order-actions">
+              <button data-order-action="confirmed" data-order-id="${esc(order.id)}">Confirm</button>
+              <button data-order-action="cancelled" data-order-id="${esc(order.id)}">Cancel</button>
+              <button data-order-action="delivered" data-order-id="${esc(order.id)}">Delivered</button>
+            </div>
+          </details>
+        `;
+      }
+
+      if (status === 'confirmed') {
+        actions = `
+          <details>
+            <summary>Manage Order ▼</summary>
+            <div class="order-actions">
+              <button data-order-action="pending" data-order-id="${esc(order.id)}">Pending</button>
+              <button data-order-action="cancelled" data-order-id="${esc(order.id)}">Cancel</button>
+              <button data-order-action="delivered" data-order-id="${esc(order.id)}">Delivered</button>
+
+              <hr>
+              <h4>Expected Delivery Time (Optional)</h4>
+              <input type="datetime-local" id="new-delivery-${esc(order.id)}">
+              <textarea id="new-message-${esc(order.id)}" placeholder="Customer के लिए Optional Message"></textarea>
+              <button data-send-order-message="${esc(order.id)}">WhatsApp Message भेजें</button>
+            </div>
+          </details>
+        `;
+      }
+
+      if (status === 'cancelled') {
+        actions = `
+          <details>
+            <summary>Manage Order ▼</summary>
+            <button data-order-action="pending" data-order-id="${esc(order.id)}">
+              Restore to Pending
+            </button>
+          </details>
+        `;
+      }
+
+      if (status === 'delivered') {
+        actions = '<p>✓ Delivered — Order पूरा हो गया।</p>';
+      }
+
+      return `
+        <div class="order-card">
+          <h3>Order #${esc(String(order.id).slice(0, 8))}</h3>
+          <p><b>ग्राहक:</b> ${esc(order.customer_name)}</p>
+          <p><b>मोबाइल:</b> ${esc(order.phone)}</p>
+          <p><b>पता:</b> ${esc(order.address)}</p>
+          <p>${gps}</p>
+          <b>सामान:</b>
+          <ul>${items}</ul>
+          <p><b>Total:</b> ₹${money(order.total_amount)}</p>
+          <p><b>Order Date:</b> ${new Date(order.created_at).toLocaleString('en-IN')}</p>
+          <p><b>Status:</b> ${status.toUpperCase()}</p>
+          ${actions}
+        </div>
+      `;
+    }).join('')}
+  `;
+
+  // Status बदलने के बटन
+  list.querySelectorAll('[data-order-action]').forEach(button => {
+    button.addEventListener('click', () => {
+      updateOrderStatus(
+        button.dataset.orderId,
+        button.dataset.orderAction
+      );
+    });
+  });
+
+  // Optional WhatsApp Message
+  list.querySelectorAll('[data-send-order-message]').forEach(button => {
+    button.addEventListener('click', () => {
+      sendOptionalOrderMessage(button.dataset.sendOrderMessage);
+    });
+  });
+};
+
+
+// स्टेटस बदलने से पहले पुष्टि
+updateOrderStatus = async function (orderId, status) {
+  if (!isAdmin) return;
+
+  const order = adminOrdersCache.find(item => item.id === orderId);
+  if (!order || order.status === 'delivered') return;
+
+  const labels = {
+    pending: 'Pending',
+    cancelled: 'Cancel',
+    confirmed: 'Confirm',
+    delivered: 'Delivered'
+  };
+
+  if (order.status === 'cancelled' && status !== 'pending') return;
+  if (order.status === 'pending' &&
+      !['confirmed', 'cancelled', 'delivered'].includes(status)) return;
+  if (order.status === 'confirmed' &&
+      !['pending', 'cancelled', 'delivered'].includes(status)) return;
+
+  const message = status === 'pending'
+    ? 'क्या आप इस Order को वापस Pending में भेजना चाहते हैं?'
+    : `क्या आप यह Order ${labels[status]} करना चाहते हैं?`;
+
+  if (!confirm(message)) return;
+
+  const { error } = await db
+    .from('orders')
+    .update({ status })
+    .eq('id', orderId);
+
+  if (error) {
+    console.error(error);
+    alert('Status Update नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  alert('Order Status Update हो गया।');
+  await loadOrders(true);
+};
+
+
+// Expected Delivery Time और Optional Message
+async function sendOptionalOrderMessage(orderId) {
+  if (!isAdmin) return;
+
+  const { data: order, error } = await getOrderForWhatsApp(orderId);
+
+  if (error || !order) {
+    alert('Order की जानकारी नहीं मिली।');
+    return;
+  }
+
+  const deliveryInput = $(`new-delivery-${orderId}`).value;
+  const customMessage = $(`new-message-${orderId}`).value.trim();
+
+  if (!deliveryInput && !customMessage) {
+    alert('Delivery Time या Message में से कम से कम एक भरें।');
+    return;
+  }
+
+  let deliveryText = '';
+
+  if (deliveryInput) {
+    const date = new Date(deliveryInput);
+
+    if (isNaN(date.getTime())) {
+      alert('सही Delivery Time चुनें।');
+      return;
+    }
+
+    deliveryText = date.toLocaleString('en-IN', {
+      dateStyle: 'medium',
+      timeStyle: 'short'
+    });
+
+    const { error: updateError } = await db
+      .from('orders')
+      .update({ delivery_estimate: deliveryText })
+      .eq('id', orderId);
+
+    if (updateError) {
+      alert('Delivery Time Save नहीं हुआ: ' + updateError.message);
+      return;
+    }
+  }
+
+  const message = `
+नमस्ते ${order.customer_name} जी,
+
+Mahaveer General Store की तरफ से आपके Order के संबंध में संदेश।
+
+Order ID: ${order.id}
+${deliveryText ? `Expected Delivery Time: ${deliveryText}` : ''}
+
+${customMessage}
+
+धन्यवाद।
+Mahaveer General Store
+`;
+
+  window.open(
+    `https://wa.me/91${order.phone}?text=${encodeURIComponent(message)}`,
+    '_blank'
+  );
+
+  await loadOrders(true);
+}
+
+// ORDER LIST CONTAINER FIX
+const previousOrderLoader = loadOrders;
+
+loadOrders = async function (silent = false) {
+  setupAdminOrders();
+
+  if (!$('ordersList')) {
+    const parent =
+      $('adminOrderManagement') ||
+      $('adminOrders') ||
+      $('admin');
+
+    const list = document.createElement('div');
+    list.id = 'ordersList';
+    parent.appendChild(list);
+  }
+
+  return previousOrderLoader(silent);
+};
