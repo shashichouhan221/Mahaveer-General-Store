@@ -653,3 +653,84 @@ main {
     padding: 13px;
   }
 }
+
+/* CUSTOMER SUPPORT WIDGET */
+
+.support-widget {
+  position: fixed;
+  right: 16px;
+  bottom: 18px;
+  z-index: 9999;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+}
+
+.support-toggle {
+  list-style: none;
+  background: var(--green);
+  color: white;
+  padding: 13px 19px;
+  border-radius: 30px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 5px 20px rgba(0,0,0,.25);
+}
+
+.support-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.support-card {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: 60px;
+  width: 270px;
+  background: white;
+  color: var(--text);
+  padding: 20px;
+  border-radius: 17px;
+  box-shadow: 0 5px 25px rgba(0,0,0,.20);
+  border: 1px solid var(--border);
+  text-align: center;
+}
+
+.support-widget[open] .support-card {
+  display: block;
+}
+
+.support-card h3 {
+  margin: 0 0 5px;
+  color: var(--green-dark);
+}
+
+.support-card p {
+  margin: 4px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.support-number {
+  font-size: 22px;
+  font-weight: 800;
+  margin: 12px 0;
+  color: var(--green);
+}
+
+.support-action {
+  display: block;
+  padding: 12px;
+  margin-top: 10px;
+  border-radius: 10px;
+  text-decoration: none;
+  font-weight: 800;
+  color: white;
+}
+
+.support-call {
+  background: #176b45;
+}
+
+.support-whatsapp {
+  background: #128c4a;
+}
