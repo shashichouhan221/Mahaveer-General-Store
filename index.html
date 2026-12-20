@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="hi">
 <head>
@@ -14,7 +15,6 @@
 
 <header class="site-header">
   <div class="header-inner">
-
     <div class="brand">
       <div class="logo">🛒</div>
       <div class="brand-info">
@@ -36,7 +36,6 @@
       <input id="search" type="search"
         placeholder="आप क्या ढूँढ रहे हैं?">
     </div>
-
   </div>
 </header>
 
@@ -72,7 +71,6 @@
         <h2>सामान की कैटेगरी</h2>
       </div>
     </div>
-
     <nav id="categories" class="categories"></nav>
   </section>
 
@@ -92,8 +90,8 @@
     <div id="products" class="products"></div>
   </section>
 
+  <!-- CUSTOMER CART -->
   <section class="panel cart-panel" id="shoppingCart">
-
     <div class="section-heading">
       <div>
         <span class="eyebrow">YOUR SHOPPING</span>
@@ -147,9 +145,9 @@
         <p>सामान मिलने पर भुगतान करें।</p>
       </div>
     </div>
-
   </section>
 
+  <!-- ADMIN PANEL -->
   <section id="admin" class="panel admin-panel hidden">
 
     <div class="section-heading">
@@ -159,41 +157,202 @@
       </div>
     </div>
 
-    <div class="fields">
-      <h3>नया सामान जोड़ें</h3>
+    <!-- ADMIN DASHBOARD HOME -->
+    <div id="adminDashboard" class="hidden">
 
-      <label>
-        Product का नाम
-        <input id="pName" placeholder="सामान का नाम">
-      </label>
+      <h3>दुकान का मैनेजमेंट</h3>
 
-      <label>
-        कीमत ₹
-        <input id="pPrice" type="number" min="0"
-          placeholder="कीमत">
-      </label>
+      <div class="admin-dashboard-grid">
 
-      <label>
-        Category
-        <input id="pCategory" placeholder="Category">
-      </label>
+        <button type="button" class="admin-menu-btn"
+          data-admin-page="addProductPage">
+          <span>➕</span>
+          <strong>सामान जोड़ना</strong>
+          <small>नया सामान और उसकी जानकारी जोड़ें</small>
+        </button>
 
-      <label>
-        Stock
-        <input id="pStock" type="number" min="0"
-          placeholder="उपलब्ध मात्रा">
-      </label>
+        <button type="button" class="admin-menu-btn"
+          data-admin-page="stockPage">
+          <span>📦</span>
+          <strong>Stock</strong>
+          <small>स्टॉक और सामान की कीमत अपडेट करें</small>
+        </button>
 
-      <button id="addProduct" type="button">
-        + Product जोड़ें
+        <button type="button" class="admin-menu-btn"
+          data-admin-page="orderSummaryPage">
+          <span>📋</span>
+          <strong>Order Summary</strong>
+          <small>सभी ऑर्डर अलग-अलग देखें</small>
+        </button>
+
+        <button type="button" class="admin-menu-btn"
+          data-admin-page="orderBusinessPage">
+          <span>📊</span>
+          <strong>Order Business</strong>
+          <small>ऑर्डर की संख्या और बिक्री देखें</small>
+        </button>
+
+      </div>
+
+      <button id="adminLogout" type="button" class="secondary">
+        Logout
       </button>
     </div>
 
-    <div id="adminProducts"></div>
+    <!-- ADD PRODUCT PAGE -->
+    <div id="addProductPage" class="admin-subpage hidden">
 
-    <button id="resetDemo" class="secondary" type="button">
-      Demo सामान वापस लाएँ
-    </button>
+      <button type="button" class="secondary admin-back">
+        ← Dashboard पर वापस जाएँ
+      </button>
+
+      <h3>➕ नया सामान जोड़ें</h3>
+
+      <div class="fields">
+        <label>
+          Product का नाम
+          <input id="pName" placeholder="सामान का नाम">
+        </label>
+
+        <label>
+          कीमत ₹
+          <input id="pPrice" type="number" min="0"
+            placeholder="कीमत">
+        </label>
+
+        <label>
+          Category
+          <input id="pCategory" placeholder="Category">
+        </label>
+
+        <label>
+          Stock
+          <input id="pStock" type="number" min="0"
+            placeholder="उपलब्ध मात्रा">
+        </label>
+
+        <button id="addProduct" type="button">
+          + Product जोड़ें
+        </button>
+      </div>
+
+      <div id="adminProducts"></div>
+
+      <button id="resetDemo" class="secondary" type="button">
+        Demo सामान वापस लाएँ
+      </button>
+
+    </div>
+
+    <!-- STOCK PAGE -->
+    <div id="stockPage" class="admin-subpage hidden">
+
+      <button type="button" class="secondary admin-back">
+        ← Dashboard पर वापस जाएँ
+      </button>
+
+      <h3>📦 Stock Management</h3>
+      <p>सामान का मौजूदा स्टॉक और कीमत यहाँ अपडेट होगी।</p>
+
+      <div id="stockProducts"></div>
+
+    </div>
+
+    <!-- ORDER SUMMARY PAGE -->
+    <div id="orderSummaryPage" class="admin-subpage hidden">
+
+      <button type="button" class="secondary admin-back">
+        ← Dashboard पर वापस जाएँ
+      </button>
+
+      <h3>📋 Order Summary</h3>
+
+      <div class="order-summary-buttons">
+        <button type="button" data-order-filter="cancelled">
+          Cancel Order
+        </button>
+
+        <button type="button" data-order-filter="pending">
+          Pending Order
+        </button>
+
+        <button type="button" data-order-filter="confirmed">
+          Confirm Order
+        </button>
+
+        <button type="button" data-order-filter="delivered">
+          Success / Delivered
+        </button>
+      </div>
+
+      <div id="orderSummaryContent">
+
+        <div id="cancelledOrders" class="order-summary-list hidden">
+          <h4>Cancel Orders</h4>
+          <div id="cancelledOrdersTable"></div>
+        </div>
+
+        <div id="pendingOrders" class="order-summary-list hidden">
+          <h4>Pending Orders</h4>
+          <div id="pendingOrdersTable"></div>
+        </div>
+
+        <div id="confirmedOrders" class="order-summary-list hidden">
+          <h4>Confirmed Orders</h4>
+          <div id="confirmedOrdersTable"></div>
+        </div>
+
+        <div id="deliveredOrders" class="order-summary-list hidden">
+          <h4>Success / Delivered Orders</h4>
+          <div id="deliveredOrdersTable"></div>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- ORDER BUSINESS PAGE -->
+    <div id="orderBusinessPage" class="admin-subpage hidden">
+
+      <button type="button" class="secondary admin-back">
+        ← Dashboard पर वापस जाएँ
+      </button>
+
+      <h3>📊 Order Business</h3>
+      <p>हर Order Status के अनुसार ऑर्डर की संख्या और कुल बिल।</p>
+
+      <div id="orderBusinessContent">
+
+        <div class="business-summary-row">
+          <strong>Cancel</strong>
+          <span id="businessCancelledCount">0 Orders</span>
+          <strong id="businessCancelledAmount">₹0</strong>
+        </div>
+
+        <div class="business-summary-row">
+          <strong>Pending</strong>
+          <span id="businessPendingCount">0 Orders</span>
+          <strong id="businessPendingAmount">₹0</strong>
+        </div>
+
+        <div class="business-summary-row">
+          <strong>Confirm</strong>
+          <span id="businessConfirmedCount">0 Orders</span>
+          <strong id="businessConfirmedAmount">₹0</strong>
+        </div>
+
+        <div class="business-summary-row">
+          <strong>Success / Delivered</strong>
+          <span id="businessDeliveredCount">0 Orders</span>
+          <strong id="businessDeliveredAmount">₹0</strong>
+        </div>
+
+      </div>
+
+    </div>
+
+    <!-- EXISTING ADMIN ORDERS -->
+    <div id="adminOrders"></div>
 
   </section>
 
@@ -230,6 +389,7 @@
   <p>आपकी अपनी भरोसेमंद दुकान</p>
   <p>📍 Jawad Bus Stand, Jawad</p>
   <p>WhatsApp: 8239282634</p>
+
   <div class="footer-bottom">
     © Mahaveer General Store. All Rights Reserved.
   </div>
