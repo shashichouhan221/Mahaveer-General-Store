@@ -1108,3 +1108,456 @@ async function start() {
     alert('App शुरू करने में समस्या हुई।');
   }
 }
+/* =========================================
+   MAHAVEER STORE - ADMIN DASHBOARD
+   ADDITIONAL DASHBOARD FUNCTIONS
+========================================= */
+
+// ADMIN LOGIN BOX
+function setupAdminLogin() {
+  const adminBox = $('admin');
+  if (!adminBox || $('adminLoginBox')) return;
+
+  const loginBox = document.createElement('div');
+  loginBox.id = 'adminLoginBox';
+  loginBox.className = 'fields';
+
+  loginBox.innerHTML = `
+    <h3>Admin Login</h3>
+    <label>Email
+      <input id="adminEmail" type="email" placeholder="Admin Email">
+    </label>
+    <label>Password
+      <input id="adminPassword" type="password" placeholder="Password">
+    </label>
+    <button id="adminLoginBtn" type="button">Login</button>
+    <p id="adminLoginMessage"></p>
+  `;
+
+  adminBox.insertBefore(loginBox, $('adminDashboard'));
+
+  $('adminLoginBtn').addEventListener('click', adminLogin);
+
+  $('adminPassword').addEventListener('keydown', event => {
+    if (event.key === 'Enter') adminLogin();
+  });
+}
+
+// SHOW DASHBOARD AFTER LOGIN
+function showAdminDashboard() {
+  if ($('adminLoginBox')) $('adminLoginBox').style.display = 'none';
+
+  if ($('adminDashboard')) {
+    $('adminDashboard').classList.remove('hidden');
+  }
+
+  document.querySelectorAll('.admin-subpage').forEach(page => {
+    page.classList.add('hidden');
+  });
+
+  if ($('adminOrders')) $('adminOrders').style.display = 'none';
+
+  if ($('adminLogout')) $('adminLogout').style.display = 'block';
+}
+
+// DASHBOARD NAVIGATION
+function setupDashboardControls() {
+  const addButton = $('addProduct');
+  if (addButton && !addButton.dataset.ready) {
+    addButton.dataset.ready = 'yes';
+    addButton.addEventListener('click', addProduct);
+  }
+
+  const logout = $('adminLogout');
+  if (logout && !logout.dataset.ready) {
+    logout.dataset.ready = 'yes';
+    logout.addEventListener('click', adminLogout);
+  }
+
+  document.querySelectorAll('[data-admin-page]').forEach(button => {
+    if (button.dataset.ready) return;
+    button.dataset.ready = 'yes';
+
+    button.addEventListener('click', () => {
+      if (!isAdmin) return;
+
+      document.querySelectorAll('.admin-subpage').forEach(page => {
+        page.classList.add('hidden');
+      });
+
+      if ($('adminDashboard')) {
+        $('adminDashboard').classList.add('hidden');
+      }
+
+      const page = $(button.dataset.adminPage);
+      if (page) page.classList.remove('hidden');
+
+      if ($('adminOrders')) $('adminOrders').style.display = 'none';
+
+      if (button.dataset.adminPage === 'stockPage') {
+        renderStockProducts();
+      }
+
+      if (button.dataset.adminPage === 'orderSummaryPage') {
+        loadOrders();
+      }
+
+      if (button.dataset.adminPage === 'orderBusinessPage') {
+        loadOrders();
+      }
+
+      page?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  document.querySelectorAll('.admin-back').forEach(button => {
+    if (button.dataset.ready) return;
+    button.dataset.ready = 'yes';
+
+    button.addEventListener('click', () => {
+      document.querySelectorAll('.admin-subpage').forEach(page => {
+        page.classList.add('hidden');
+      });
+
+      if ($('adminDashboard')) {
+        $('adminDashboard').classList.remove('hidden');
+      }
+
+      if ($('adminOrders')) $('adminOrders').style.display = 'none';
+
+      $('adminDashboard')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-order-filter]').forEach(button => {
+    if (button.dataset.ready) return;
+    button.dataset.ready = 'yes';
+
+    button.addEventListener('click', () => {
+      const status = button.dataset.orderFilter;
+
+      document.querySelectorAll('.order-summary-list').forEach(box => {
+        box.classList.add('hidden');
+      });
+
+      const target = $(`${status}Orders`);
+      if (target) target.classList.remove('hidden');
+    });
+  });
+}
+
+// STOCK PAGE
+function renderStockProducts() {
+  const box = $('stockProducts');
+  if (!box) return;
+
+  if (!products.length) {
+    box.innerHTML = '<p>अभी कोई सामान उपलब्ध नहीं है।</p>';
+    return;
+  }
+
+  box.innerHTML = products.map(product => `
+    <div class="adminrow">
+      <div>
+        <strong>${esc(product.name)}</strong>
+        <p>Category: ${esc(product.category || '')}</p>
+        <p>कीमत: ₹${money(product.price)}</p>
+        <p>Stock: ${Number(product.stock)}</p>
+        <small>${product.is_active ? 'Active' : 'Hidden'}</small>
+      </div>
+      <div>
+        <button type="button" data-stock="${esc(product.id)}">
+          Stock Update
+        </button>
+        <button type="button" data-rate="${esc(product.id)}">
+          Rate Update
+        </button>
+      </div>
+    </div>
+  `).join('');
+
+  box.querySelectorAll('[data-stock]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const product = products.find(p => p.id === button.dataset.stock);
+      if (!product) return;
+
+      const value = prompt('नया Stock डालें:', product.stock);
+      if (value === null) return;
+
+      if (value.trim() === '' || !Number.isFinite(Number(value)) || Number(value) < 0) {
+        notify('सही Stock संख्या डालें।');
+        return;
+      }
+
+      const { error } = await db.from('products')
+        .update({ stock: Number(value) })
+        .eq('id', product.id);
+
+      if (error) {
+        console.error(error);
+        notify('Stock Update नहीं हुआ।');
+        return;
+      }
+
+      notify('Stock Update हो गया।');
+      await loadProducts();
+      renderStockProducts();
+    });
+  });
+
+  box.querySelectorAll('[data-rate]').forEach(button => {
+    button.addEventListener('click', async () => {
+      const product = products.find(p => p.id === button.dataset.rate);
+      if (!product) return;
+
+      const value = prompt('नई कीमत ₹ डालें:', product.price);
+      if (value === null) return;
+
+      if (value.trim() === '' || !Number.isFinite(Number(value)) || Number(value) < 0) {
+        notify('सही कीमत डालें।');
+        return;
+      }
+
+      const { error } = await db.from('products')
+        .update({ price: Number(value) })
+        .eq('id', product.id);
+
+      if (error) {
+        console.error(error);
+        notify('Rate Update नहीं हुआ।');
+        return;
+      }
+
+      notify('Rate Update हो गया।');
+      await loadProducts();
+      renderStockProducts();
+    });
+  });
+}
+
+// ORDER SUMMARY TABLE
+function makeOrderSummaryTable(orders) {
+  if (!orders.length) return '<p>इस Category में कोई Order नहीं है।</p>';
+
+  return `
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>क्र.</th>
+            <th>Order No.</th>
+            <th>ग्राहक</th>
+            <th>मोबाइल</th>
+            <th>बिल राशि</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${orders.map((order, index) => `
+            <tr>
+              <td>${index + 1}</td>
+              <td>${esc(String(order.id).slice(0, 8))}</td>
+              <td>${esc(order.customer_name)}</td>
+              <td>${esc(order.phone)}</td>
+              <td>₹${money(order.total_amount)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+// BUSINESS SUMMARY
+function renderOrderBusiness(orders) {
+  const groups = {
+    cancelled: { count: 0, amount: 0 },
+    pending: { count: 0, amount: 0 },
+    confirmed: { count: 0, amount: 0 },
+    delivered: { count: 0, amount: 0 }
+  };
+
+  orders.forEach(order => {
+    const status = groups[order.status] ? order.status : 'pending';
+    groups[status].count++;
+    groups[status].amount += Number(order.total_amount || 0);
+  });
+
+  const values = [
+    ['Cancelled', 'businessCancelledCount', 'businessCancelledAmount'],
+    ['Pending', 'businessPendingCount', 'businessPendingAmount'],
+    ['Confirmed', 'businessConfirmedCount', 'businessConfirmedAmount'],
+    ['Delivered', 'businessDeliveredCount', 'businessDeliveredAmount']
+  ];
+
+  const keys = ['cancelled', 'pending', 'confirmed', 'delivered'];
+
+  values.forEach((item, index) => {
+    const group = groups[keys[index]];
+    if ($(item[1])) $(item[1]).textContent = `${group.count} Orders`;
+    if ($(item[2])) $(item[2]).textContent = `₹${money(group.amount)}`;
+  });
+}
+
+// UPDATED ORDER LOADING
+async function loadOrders() {
+  if (!isAdmin) return;
+
+  const list = $('ordersList');
+
+  if (list) list.innerHTML = 'Orders लोड हो रहे हैं...';
+
+  const { data: orders, error } = await db
+    .from('orders')
+    .select('*, order_items(*)')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    console.error(error);
+    if (list) list.innerHTML = 'Orders लोड नहीं हुए।';
+    notify('Orders लोड करने में समस्या हुई।');
+    return;
+  }
+
+  const allOrders = orders || [];
+
+  // Four separate order lists
+  const statusNames = ['cancelled', 'pending', 'confirmed', 'delivered'];
+
+  statusNames.forEach(status => {
+    const target = $(`${status}OrdersTable`);
+    if (!target) return;
+
+    const filtered = allOrders.filter(order => order.status === status);
+    target.innerHTML = makeOrderSummaryTable(filtered);
+  });
+
+  // Business count and amount
+  renderOrderBusiness(allOrders);
+
+  // Detailed existing admin orders
+  if (!list) return;
+
+  if (!allOrders.length) {
+    list.innerHTML = 'अभी कोई Order नहीं है।';
+    return;
+  }
+
+  list.innerHTML = allOrders.map(order => {
+    const items = order.order_items || [];
+
+    const itemHTML = items.map(item => `
+      <li>
+        ${esc(item.product_name)} × ${item.quantity}
+        = ₹${Number(item.unit_price) * Number(item.quantity)}
+      </li>
+    `).join('');
+
+    const gpsHTML =
+      order.delivery_latitude != null && order.delivery_longitude != null
+        ? `<a href="https://www.google.com/maps?q=${order.delivery_latitude},${order.delivery_longitude}" target="_blank" rel="noopener">📍 Customer Location देखें</a>`
+        : 'Location उपलब्ध नहीं है';
+
+    return `
+      <div class="order-card">
+        <h3>Order #${esc(String(order.id).slice(0, 8))}</h3>
+        <p><b>ग्राहक:</b> ${esc(order.customer_name)}</p>
+        <p><b>मोबाइल:</b> ${esc(order.phone)}</p>
+        <p><b>पता:</b> ${esc(order.address)}</p>
+        <p>${gpsHTML}</p>
+        <b>सामान:</b>
+        <ul>${itemHTML}</ul>
+        <p><b>Total:</b> ₹${money(order.total_amount)}</p>
+        <p><b>Order Date:</b> ${new Date(order.created_at).toLocaleString('en-IN')}</p>
+
+        <label>Order Status</label>
+        <select id="status-${order.id}">
+          <option value="pending" ${order.status === 'pending' ? 'selected' : ''}>Pending</option>
+          <option value="confirmed" ${order.status === 'confirmed' ? 'selected' : ''}>Confirmed</option>
+          <option value="delivered" ${order.status === 'delivered' ? 'selected' : ''}>Delivered</option>
+          <option value="cancelled" ${order.status === 'cancelled' ? 'selected' : ''}>Cancelled</option>
+        </select>
+
+        <label>Delivery Date & Time</label>
+        <input type="datetime-local" id="delivery-${order.id}">
+
+        <button type="button" onclick="confirmAndWhatsApp('${order.id}')">
+          Confirm Order & WhatsApp
+        </button>
+
+        <button type="button" onclick="updateDeliveryAndWhatsApp('${order.id}')">
+          Delivery Time भेजें
+        </button>
+
+        <button type="button" onclick="updateOrderStatus('${order.id}')">
+          केवल Status Update करें
+        </button>
+      </div>
+    `;
+  }).join('');
+}
+
+// REFRESH ORDER AFTER STATUS CHANGE
+async function updateOrderStatus(orderId) {
+  const statusInput = $(`status-${orderId}`);
+  if (!statusInput) return;
+
+  const status = statusInput.value;
+
+  const { error } = await db
+    .from('orders')
+    .update({ status })
+    .eq('id', orderId);
+
+  if (error) {
+    console.error(error);
+    notify('Status Update नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  notify('Order Status Update हो गया।');
+  await loadOrders();
+}
+
+// INITIALIZE DASHBOARD CONTROLS
+document.addEventListener('DOMContentLoaded', () => {
+  setupDashboardControls();
+
+  // नए Order और Status बदलाव देखने के लिए हर 10 सेकंड में Refresh
+  setInterval(() => {
+    if (isAdmin) loadOrders();
+  }, 10000);
+});
+// ========================================
+// ORDER SUMMARY - OLD ORDER MANAGEMENT FIX
+// ========================================
+
+// Order details के लिए जगह तैयार करना
+const dashboardLoadOrdersWithTables = loadOrders;
+
+loadOrders = async function () {
+    const box = $('adminOrders');
+
+    if (box && !$('ordersList')) {
+        box.innerHTML = `
+            <h3>📦 Customer Orders</h3>
+            <div id="ordersList">Orders लोड हो रहे हैं...</div>
+        `;
+    }
+
+    return dashboardLoadOrdersWithTables();
+};
+
+// Order Summary खोलने पर पुराने order controls भी दिखेंगे
+document.querySelectorAll(
+    '[data-admin-page="orderSummaryPage"]'
+).forEach(button => {
+    button.addEventListener('click', () => {
+        if ($('adminOrders')) {
+            $('adminOrders').style.display = 'block';
+        }
+        loadOrders();
+    });
+});
