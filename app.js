@@ -1055,3 +1055,56 @@ function sendCustomerOrderWhatsApp(message) {
 document.addEventListener('DOMContentLoaded', () => {
   start();
 });
+/* =========================================
+   START MAHAVEER GENERAL STORE APP
+========================================= */
+
+async function start() {
+  try {
+    // Admin Login तैयार करें
+    setupAdminLogin();
+
+    // Customer Location Button
+    setupCustomerLocation();
+
+    // Customer Order Button
+    setupOrderButton();
+
+    // Cart तैयार करें
+    renderCart();
+
+    // Admin Panel खोलने का Button
+    const adminToggle = $('adminToggle');
+
+    if (adminToggle) {
+      adminToggle.addEventListener('click', () => {
+        const panel = $('admin');
+
+        if (panel) {
+          panel.classList.toggle('hidden');
+          panel.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start'
+          });
+        }
+      });
+    }
+
+    // Product Search
+    const search = $('search');
+
+    if (search) {
+      search.addEventListener('input', renderProducts);
+    }
+
+    // Customer Products Load
+    await loadProducts();
+
+    // Existing Admin Login Check
+    await checkExistingAdminSession();
+
+  } catch (error) {
+    console.error('App Start Error:', error);
+    alert('App शुरू करने में समस्या हुई।');
+  }
+}
