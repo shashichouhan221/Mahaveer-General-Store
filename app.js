@@ -591,6 +591,18 @@ async function toggleProduct(productId) {
 
   if (error) {
     console.error(error);
+    notify('Product Status नहीं बदला।');
+    return;
+  }
+
+  notify('Product Status Update हो गया।');
+  await loadProducts();
+}
+    .update({ is_active: !product.is_active })
+    .eq('id', productId);
+
+  if (error) {
+    console.error(error);
     notify('Product का Status नहीं बदला।');
     return;
   }
@@ -1173,7 +1185,7 @@ function setupDashboardControls() {
     logout.dataset.ready = 'yes';
     logout.addEventListener('click', adminLogout);
   }
-
+  
   document.querySelectorAll('[data-admin-page]').forEach(button => {
     if (button.dataset.ready) return;
     button.dataset.ready = 'yes';
@@ -1761,7 +1773,7 @@ async function sendOptionalOrderMessage(orderId) {
     alert('Order की जानकारी नहीं मिली।');
     return;
   }
-
+  
   const deliveryInput = $(`new-delivery-${orderId}`).value;
   const customMessage = $(`new-message-${orderId}`).value.trim();
 
@@ -2002,4 +2014,327 @@ makeOrderSummaryTable = function (orders) {
       </table>
     </div>
   `;
+};
+
+/* =====================================================
+   MAHAVEER GENERAL STORE - SAFE ORDER REVIEW UPDATE
+   Built on the original app.js; existing customer,
+   product, login, stock and dashboard code is retained.
+===================================================== */
+
+let adminOrdersCache = [];
+
+function orderMoney(order) {
+  const amount = (order.status === 'confirmed' || order.status === 'delivered') &&
+    order.final_amount !== null && order.final_amount !== undefined
+      ? order.final_amount
+      : order.total_amount;
+  return Number(amount || 0);
+}
+
+function orderItemAmount(item, order) {
+  const qty = (order.status === 'confirmed' || order.status === 'delivered') &&
+    item.is_reviewed && item.confirmed_quantity !== null
+      ? Number(item.confirmed_quantity)
+      : Number(item.quantity || 0);
+  return Number(item.unit_price || 0) * qty;
+}
+
+function renderOrderItemRows(order, reviewMode) {
+  return (order.order_items || []).map(item => {
+    const quantity = Number(item.quantity || 0);
+    const reviewed = item.is_reviewed === true;
+    const confirmed = reviewed && item.confirmed_quantity !== null
+      ? Number(item.confirmed_quantity)
+      : quantity;
+
+    if (reviewMode) {
+      return `
+        <div class="order-review-item" style="border:1px solid #ddd;border-radius:10px;padding:10px;margin:8px 0">
+          <strong>${esc(item.product_name || 'सामान')}</strong>
+          <p>माँगी गई मात्रा: ${quantity} | कीमत: ₹${money(item.unit_price)}</p>
+          <label>उपलब्ध सामान?
+            <select class="review-choice" data-item-id="${esc(item.id)}" data-quantity="${quantity}">
+              <option value="yes">हाँ, उपलब्ध है</option>
+              <option value="no">नहीं, उपलब्ध नहीं है</option>
+              <option value="partial">कुछ मात्रा उपलब्ध है</option>
+            </select>
+          </label>
+          <label>Confirm मात्रा
+            <input class="review-quantity" data-item-id="${esc(item.id)}" type="number" min="0" max="${quantity}" value="${quantity}" inputmode="numeric" style="width:100%">
+          </label>
+        </div>`;
+    }
+
+    const shownQty = reviewed ? confirmed : quantity;
+    const unavailable = reviewed ? Number(item.unavailable_quantity || 0) : 0;
+    return `<li>${esc(item.product_name || 'सामान')} × ${shownQty} = ₹${money(Number(item.unit_price || 0) * shownQty)}${unavailable ? ` <span>( ${unavailable} उपलब्ध नहीं )</span>` : ''}</li>`;
+  }).join('');
+}
+
+function openOrderReview(orderId) {
+  const order = adminOrdersCache.find(item => item.id === orderId);
+  if (!order || order.status !== 'pending') return;
+
+  const card = document.getElementById(`review-box-${orderId}`);
+  if (!card) return;
+
+  card.innerHTML = `
+    <h4>सामान की उपलब्धता जाँचें</h4>
+    <p>हर सामान के सामने उपलब्ध मात्रा चुनें। जितनी मात्रा Confirm होगी, उतने का ही बिल बनेगा और उतना ही Stock कम होगा।</p>
+    ${renderOrderItemRows(order, true)}
+    <button type="button" data-submit-review="${esc(orderId)}">सामान Confirm करें</button>
+    <button type="button" class="secondary" data-close-review="${esc(orderId)}">वापस</button>
+  `;
+
+  card.querySelectorAll('.review-choice').forEach(select => {
+    select.addEventListener('change', () => {
+      const itemId = select.dataset.itemId;
+      const qtyInput = card.querySelector(`.review-quantity[data-item-id="${itemId}"]`);
+      const max = Number(select.dataset.quantity);
+      if (select.value === 'no') qtyInput.value = 0;
+      else if (select.value === 'yes') qtyInput.value = max;
+      else qtyInput.value = Math.max(1, Math.floor(max / 2));
+    });
+  });
+
+  card.querySelectorAll('.review-quantity').forEach(input => {
+    input.addEventListener('input', () => {
+      const max = Number(input.max);
+      let value = Number(input.value);
+      if (!Number.isFinite(value)) value = 0;
+      input.value = Math.min(max, Math.max(0, Math.floor(value)));
+    });
+  });
+
+  card.querySelector('[data-submit-review]').addEventListener('click', () => {
+    confirmReviewedOrder(orderId, card);
+  });
+  card.querySelector('[data-close-review]').addEventListener('click', () => {
+    card.innerHTML = '';
+  });
+}
+
+async function confirmReviewedOrder(orderId, card) {
+  if (!isAdmin) return;
+  const inputs = [...card.querySelectorAll('.review-quantity')];
+  if (!inputs.length) {
+    alert('Order में सामान नहीं मिला।');
+    return;
+  }
+
+  const decisions = inputs.map(input => ({
+    item_id: input.dataset.itemId,
+    confirmed_quantity: Number(input.value)
+  }));
+
+  if (decisions.some(item => !Number.isInteger(item.confirmed_quantity) || item.confirmed_quantity < 0)) {
+    alert('हर सामान की सही मात्रा डालें।');
+    return;
+  }
+
+  const button = card.querySelector('[data-submit-review]');
+  button.disabled = true;
+  button.textContent = 'Confirm हो रहा है...';
+
+  const { data, error } = await db.rpc('confirm_order_with_items', {
+    p_order_id: orderId,
+    p_decisions: decisions
+  });
+
+  if (error) {
+    console.error(error);
+    alert('Order Confirm नहीं हुआ: ' + error.message);
+    button.disabled = false;
+    button.textContent = 'सामान Confirm करें';
+    return;
+  }
+
+  alert(`Order Confirm हो गया। Final Bill: ₹${money(data)}`);
+  await loadOrders(true);
+  await loadProducts();
+}
+
+async function sendFinalBillWhatsApp(orderId) {
+  const { data: order, error } = await getOrderForWhatsApp(orderId);
+  if (error || !order) {
+    alert('Order की जानकारी नहीं मिली।');
+    return;
+  }
+
+  const lines = (order.order_items || []).map(item => {
+    const qty = item.is_reviewed && item.confirmed_quantity !== null
+      ? Number(item.confirmed_quantity)
+      : Number(item.quantity || 0);
+    return `${item.product_name} × ${qty} = ₹${money(Number(item.unit_price || 0) * qty)}`;
+  }).filter((line, index) => {
+    const item = (order.order_items || [])[index];
+    return !item.is_reviewed || Number(item.confirmed_quantity || 0) > 0;
+  }).join('\n');
+
+  const total = orderMoney(order);
+  const message = `नमस्ते ${order.customer_name} जी,\n\nआपका Mahaveer General Store Order Confirm हो गया है।\n\nOrder ID: ${order.id}\n\nFinal सामान:\n${lines}\n\nFinal Bill: ₹${money(total)}\nPayment: Cash on Delivery\n\nधन्यवाद।\nMahaveer General Store`;
+  window.open(`https://wa.me/91${String(order.phone).replace(/\D/g, '').slice(-10)}?text=${encodeURIComponent(message)}`, '_blank');
+}
+
+async function safeOrderStatusChange(orderId, newStatus) {
+  if (!isAdmin) return;
+  const order = adminOrdersCache.find(item => item.id === orderId);
+  if (!order) return;
+
+  const allowed = {
+    pending: ['cancelled'],
+    cancelled: ['pending'],
+    confirmed: ['delivered'],
+    delivered: []
+  };
+  if (!(allowed[order.status] || []).includes(newStatus)) {
+    alert('इस Order का यह Status Change नहीं किया जा सकता।');
+    return;
+  }
+
+  const names = { pending: 'Pending', cancelled: 'Cancel', confirmed: 'Confirm', delivered: 'Delivered' };
+  if (!confirm(`क्या आप यह Order ${names[newStatus]} करना चाहते हैं?`)) return;
+
+  const { error } = await db.from('orders').update({ status: newStatus }).eq('id', orderId);
+  if (error) {
+    console.error(error);
+    alert('Status Update नहीं हुआ: ' + error.message);
+    return;
+  }
+  await loadOrders(true);
+}
+
+// Override legacy status handler: confirmation must go through item review.
+updateOrderStatus = async function (orderId, status) {
+  const order = adminOrdersCache.find(item => item.id === orderId);
+  if (!order) return;
+  if (status === 'confirmed' && order.status === 'pending') {
+    openOrderReview(orderId);
+    return;
+  }
+  return safeOrderStatusChange(orderId, status);
+};
+
+changeSummaryOrderStatus = async function (orderId, newStatus) {
+  const order = adminOrdersCache.find(item => item.id === orderId);
+  if (!order) return;
+  if (newStatus === 'confirmed' && order.status === 'pending') {
+    openOrderReview(orderId);
+    return;
+  }
+  return safeOrderStatusChange(orderId, newStatus);
+};
+
+makeOrderSummaryTable = function (orders) {
+  if (!orders.length) return '<p>इस Category में कोई Order नहीं है।</p>';
+  return `
+    <div style="overflow-x:auto"><table><thead><tr>
+      <th>क्र.</th><th>Order No.</th><th>ग्राहक</th><th>मोबाइल</th><th>बिल राशि</th><th>Action</th>
+    </tr></thead><tbody>
+    ${orders.map((order, index) => `
+      <tr><td>${index + 1}</td><td>${esc(String(order.id).slice(0, 8))}</td>
+      <td>${esc(order.customer_name)}</td><td>${esc(order.phone)}</td>
+      <td>₹${money(orderMoney(order))}</td><td>
+      ${order.status === 'pending' ? `<button type="button" onclick="changeSummaryOrderStatus('${esc(order.id)}','confirmed')">Review / Confirm</button><button type="button" onclick="changeSummaryOrderStatus('${esc(order.id)}','cancelled')">Cancel</button>` : ''}
+      ${order.status === 'cancelled' ? `<button type="button" onclick="changeSummaryOrderStatus('${esc(order.id)}','pending')">Restore Pending</button>` : ''}
+      ${order.status === 'confirmed' ? `<button type="button" onclick="changeSummaryOrderStatus('${esc(order.id)}','delivered')">Delivered</button>` : ''}
+      ${order.status === 'delivered' ? 'Complete' : ''}
+      </td></tr>`).join('')}
+    </tbody></table></div>`;
+};
+
+renderOrderBusiness = function () {
+  const groups = {
+    cancelled: { count: 0, amount: 0 }, pending: { count: 0, amount: 0 },
+    confirmed: { count: 0, amount: 0 }, delivered: { count: 0, amount: 0 }
+  };
+  (adminOrdersCache || []).forEach(order => {
+    if (!groups[order.status]) return;
+    groups[order.status].count++;
+    groups[order.status].amount += orderMoney(order);
+  });
+  const ids = [
+    ['cancelled', 'businessCancelledCount', 'businessCancelledAmount'],
+    ['pending', 'businessPendingCount', 'businessPendingAmount'],
+    ['confirmed', 'businessConfirmedCount', 'businessConfirmedAmount'],
+    ['delivered', 'businessDeliveredCount', 'businessDeliveredAmount']
+  ];
+  ids.forEach(([status, countId, amountId]) => {
+    if ($(countId)) $(countId).textContent = `${groups[status].count} Orders`;
+    if ($(amountId)) $(amountId).textContent = `₹${money(groups[status].amount)}`;
+  });
+};
+
+renderOrderSummary = function () {
+  const orders = adminOrdersCache || [];
+  ['cancelled', 'pending', 'confirmed', 'delivered'].forEach(status => {
+    const target = $(`${status}OrdersTable`);
+    if (target) target.innerHTML = makeOrderSummaryTable(orders.filter(order => order.status === status));
+  });
+};
+
+loadOrders = async function (silent = false) {
+  if (!isAdmin) return;
+  setupAdminOrders();
+  let list = $('ordersList');
+  if (!list) {
+    const parent = $('adminOrders') || $('admin');
+    if (!parent) return;
+    list = document.createElement('div');
+    list.id = 'ordersList';
+    parent.appendChild(list);
+  }
+  if (!silent) list.innerHTML = 'Orders लोड हो रहे हैं...';
+
+  const { data: orders, error } = await db.from('orders')
+    .select('*, order_items(*)').order('created_at', { ascending: false });
+  if (error) {
+    console.error(error);
+    if (!silent) list.innerHTML = 'Orders लोड नहीं हुए।';
+    return;
+  }
+
+  adminOrdersCache = orders || [];
+  renderOrderSummary();
+  renderOrderBusiness();
+
+  if (!adminOrdersCache.length) {
+    list.innerHTML = 'अभी कोई Order नहीं है।';
+    return;
+  }
+
+  list.innerHTML = `<h3>📦 Order Management</h3>${adminOrdersCache.map(order => {
+    const status = order.status;
+    const items = renderOrderItemRows(order, false);
+    const gps = order.delivery_latitude != null && order.delivery_longitude != null
+      ? `<a target="_blank" rel="noopener" href="https://www.google.com/maps?q=${order.delivery_latitude},${order.delivery_longitude}">📍 Customer Location देखें</a>`
+      : 'Location उपलब्ध नहीं';
+    let actions = '';
+    if (status === 'pending') {
+      actions = `<button type="button" data-review-order="${esc(order.id)}">सामान जाँचें और Confirm करें</button><button type="button" data-order-action="cancelled" data-order-id="${esc(order.id)}">Cancel Order</button><div id="review-box-${esc(order.id)}"></div>`;
+    } else if (status === 'confirmed') {
+      actions = `<button type="button" data-final-bill="${esc(order.id)}">Final Bill WhatsApp भेजें</button><button type="button" data-order-action="delivered" data-order-id="${esc(order.id)}">Delivered करें</button>
+        <details><summary>Expected Delivery Time / Optional Message</summary>
+        <label>Delivery Date & Time (Optional)<input type="datetime-local" id="new-delivery-${esc(order.id)}"></label>
+        <label>Customer Message (Optional)<textarea id="new-message-${esc(order.id)}" placeholder="Customer के लिए संदेश"></textarea></label>
+        <button type="button" data-send-order-message="${esc(order.id)}">WhatsApp Message भेजें</button></details>`;
+    } else if (status === 'cancelled') {
+      actions = `<button type="button" data-order-action="pending" data-order-id="${esc(order.id)}">Restore to Pending</button>`;
+    } else {
+      actions = '<p>✓ Delivered — Order पूरा हो गया।</p>';
+    }
+    return `<div class="order-card"><h3>Order #${esc(String(order.id).slice(0, 8))}</h3>
+      <p><b>ग्राहक:</b> ${esc(order.customer_name)}</p><p><b>मोबाइल:</b> ${esc(order.phone)}</p>
+      <p><b>पता:</b> ${esc(order.address)}</p><p>${gps}</p><b>सामान:</b><ul>${items}</ul>
+      <p><b>${status === 'confirmed' || status === 'delivered' ? 'Final Bill' : 'Order Amount'}:</b> ₹${money(orderMoney(order))}</p>
+      <p><b>Order Date:</b> ${new Date(order.created_at).toLocaleString('en-IN')}</p>
+      <p><b>Status:</b> ${esc(status.toUpperCase())}</p>${actions}</div>`;
+  }).join('')}`;
+
+  list.querySelectorAll('[data-review-order]').forEach(button => button.addEventListener('click', () => openOrderReview(button.dataset.reviewOrder)));
+  list.querySelectorAll('[data-order-action]').forEach(button => bu
+                                                       
+  list.querySelectorAll('[data-final-bill]').forEach(button => button.addEventListener('click', () => sendFinalBillWhatsApp(button.dataset.finalBill)));
+  list.querySelectorAll('[data-send-order-message]').forEach(button => button.addEventListener('click', () => sendOptionalOrderMessage(button.dataset.sendOrderMessage)));
 };
