@@ -658,6 +658,7 @@ function getCustomerLocation() {
     }
   );
 }
+
 /* =========================================
    CUSTOMER ORDER
 ========================================= */
@@ -1306,7 +1307,7 @@ function renderStockProducts() {
       renderStockProducts();
     });
   });
-  
+
   box.querySelectorAll('[data-rate]').forEach(button => {
     button.addEventListener('click', async () => {
       const product = products.find(p => p.id === button.dataset.rate);
@@ -1957,25 +1958,6 @@ makeOrderSummaryTable = function (orders) {
               <td>${index + 1}</td>
               <td>${esc(String(order.id).slice(0, 8))}</td>
               <td>${esc(order.customer_name)}</td>
-              <td>${esc(order.phone)}</td>
-              <td>₹${money(order.total_amount)}</td>
-              <td>
-                <select
-                  onchange="changeSummaryOrderStatus('${order.id}', this.value)">
-                  <option value="">Status चुनें</option>
-                  <option value="pending">Pending</option>
-                  <option value="confirmed">Confirmed</option>
-                  <option value="cancelled">Cancelled</option>
-                  <option value="delivered">Delivered</option>
-                </select>
-              </td>
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </div>
-  `;
-};
               <td>${esc(order.phone)}</td>
               <td>₹${money(order.total_amount)}</td>
 
