@@ -1901,3 +1901,105 @@ renderOrderBusiness = function () {
     }
   });
 };
+/* =========================================
+   FINAL ORDER SUMMARY ACTION BUTTONS
+========================================= */
+
+async function changeSummaryOrderStatus(orderId, newStatus) {
+  const statusNames = {
+    pending: 'Pending',
+    confirmed: 'Confirmed',
+    cancelled: 'Cancelled',
+    delivered: 'Delivered'
+  };
+
+  const message =
+    `क्या आप इस Order का Status ${statusNames[newStatus]} करना चाहते हैं?`;
+
+  if (!confirm(message)) return;
+
+  const { error } = await db
+    .from('orders')
+    .update({ status: newStatus })
+    .eq('id', orderId);
+
+  if (error) {
+    alert('Status Update नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  alert('Order Status सफलतापूर्वक Update हो गया।');
+
+  await loadOrders();
+}
+
+makeOrderSummaryTable = function (orders) {
+  if (!orders.length) {
+    return '<p>इस Category में कोई Order नहीं है।</p>';
+  }
+
+  return `
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>क्र.</th>
+            <th>Order No.</th>
+            <th>ग्राहक</th>
+            <th>मोबाइल</th>
+            <th>बिल राशि</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${orders.map((order, index) => `
+            <tr>
+              <td>${index + 1}</td>
+              <td>${esc(String(order.id).slice(0, 8))}</td>
+              <td>${esc(order.customer_name)}</td>
+              <td>${esc(order.phone)}</td>
+              <td>₹${money(order.total_amount)}</td>
+
+              <td>
+                ${
+                  order.status === 'pending'
+                    ? `
+                      <button onclick="changeSummaryOrderStatus('${order.id}', 'confirmed')">
+                        Confirm
+                      </button>
+                      <button onclick="changeSummaryOrderStatus('${order.id}', 'cancelled')">
+                        Cancel
+                      </button>
+                      <button onclick="changeSummaryOrderStatus('${order.id}', 'delivered')">
+                        Delivered
+                      </button>
+                    `
+                    : order.status === 'confirmed'
+                    ? `
+                      <button onclick="changeSummaryOrderStatus('${order.id}', 'pending')">
+                        Pending
+                      </button>
+                      <button onclick="changeSummaryOrderStatus('${order.id}', 'cancelled')">
+                        Cancel
+                      </button>
+                      <button onclick="changeSummaryOrderStatus('${order.id}', 'delivered')">
+                        Delivered
+                      </button>
+                    `
+                    : order.status === 'cancelled'
+                    ? `
+                      <button onclick="changeSummaryOrderStatus('${order.id}', 'pending')">
+                        Restore Pending
+                      </button>
+                    `
+                    : 'Complete'
+                }
+              </td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+};
