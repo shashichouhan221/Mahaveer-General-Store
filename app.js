@@ -1837,3 +1837,67 @@ loadOrders = async function (silent = false) {
 
   return previousOrderLoader(silent);
 };
+/* =========================================
+   FINAL ORDER SUMMARY + BUSINESS FIX
+========================================= */
+
+renderOrderSummary = function () {
+  const orders = adminOrdersCache || [];
+
+  const statusNames = [
+    'cancelled',
+    'pending',
+    'confirmed',
+    'delivered'
+  ];
+
+  statusNames.forEach(status => {
+    const target = $(`${status}OrdersTable`);
+    if (!target) return;
+
+    const filtered = orders.filter(
+      order => order.status === status
+    );
+
+    target.innerHTML = makeOrderSummaryTable(filtered);
+  });
+};
+
+renderOrderBusiness = function () {
+  const orders = adminOrdersCache || [];
+
+  const groups = {
+    cancelled: { count: 0, amount: 0 },
+    pending: { count: 0, amount: 0 },
+    confirmed: { count: 0, amount: 0 },
+    delivered: { count: 0, amount: 0 }
+  };
+
+  orders.forEach(order => {
+    const status = groups[order.status]
+      ? order.status
+      : 'pending';
+
+    groups[status].count++;
+    groups[status].amount += Number(order.total_amount || 0);
+  });
+
+  const values = [
+    ['cancelled', 'businessCancelledCount', 'businessCancelledAmount'],
+    ['pending', 'businessPendingCount', 'businessPendingAmount'],
+    ['confirmed', 'businessConfirmedCount', 'businessConfirmedAmount'],
+    ['delivered', 'businessDeliveredCount', 'businessDeliveredAmount']
+  ];
+
+  values.forEach(([status, countId, amountId]) => {
+    if ($(countId)) {
+      $(countId).textContent =
+        `${groups[status].count} Orders`;
+    }
+
+    if ($(amountId)) {
+      $(amountId).textContent =
+        `₹${money(groups[status].amount)}`;
+    }
+  });
+};
