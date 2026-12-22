@@ -3015,3 +3015,78 @@ confirmReviewedOrder = async function (orderId) {
     window.__pendingReviewReturn();
   }
 };
+
+
+/* FINAL TARGETED FIX: isolate the selected Pending order during Review. */
+window.__pendingReviewReturn = function () {
+  const list = document.getElementById('ordersList');
+  if (list) {
+    list.querySelectorAll('.order-card').forEach(card => {
+      card.style.display = '';
+      card.hidden = false;
+    });
+    list.style.display = 'none';
+  }
+  __orderReviewActive = false;
+  __activeReviewOrderId = null;
+  const pending = document.getElementById('pendingOrdersTable');
+  if (pending) pending.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
+
+window.openOrderReview = async function (orderId) {
+  try {
+    if (!isAdmin) {
+      alert('पहले Admin Login करें।');
+      return;
+    }
+
+    // Refresh the source data, then locate the exact selected order card.
+    __orderReviewActive = false;
+    await loadOrders(true);
+
+    const list = document.getElementById('ordersList');
+    const card = document.getElementById(`order-card-${orderId}`);
+    if (!list || !card) {
+      alert('इस Pending Order की जानकारी नहीं मिली।');
+      return;
+    }
+
+    const selectedOrder = (adminOrdersCache || []).find(
+      order => String(order.id) === String(orderId)
+    );
+    if (!selectedOrder || String(selectedOrder.status).toLowerCase() !== 'pending') {
+      alert('यह Order अब Pending में नहीं है। List Refresh करें।');
+      return;
+    }
+
+    // Hide every other order card, including cancelled/confirmed/delivered.
+    list.querySelectorAll('.order-card').forEach(other => {
+      other.style.display = other === card ? 'block' : 'none';
+    });
+    list.hidden = false;
+    list.style.display = 'block';
+    card.hidden = false;
+    card.style.display = 'block';
+
+    let back = card.querySelector('[data-back-pending-list]');
+    if (!back) {
+      back = document.createElement('button');
+      back.type = 'button';
+      back.dataset.backPendingList = 'true';
+      back.textContent = '← Pending Orders की List पर वापस जाएँ';
+      back.style.cssText = 'display:block;width:100%;margin:0 0 14px;padding:12px;border-radius:8px;';
+      back.addEventListener('click', window.__pendingReviewReturn);
+      card.insertBefore(back, card.firstChild);
+    }
+
+    __orderReviewActive = true;
+    __activeReviewOrderId = orderId;
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const firstChoice = card.querySelector('[data-review-choice]');
+    if (firstChoice) setTimeout(() => firstChoice.focus(), 300);
+    else alert('इस Order में सामान की Review जानकारी नहीं मिली।');
+  } catch (error) {
+    console.error('Pending order review error:', error);
+    alert('Review खोलने में समस्या आई: ' + (error.message || error));
+  }
+};
