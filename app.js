@@ -2763,3 +2763,157 @@ changeSummaryOrderStatus = async function (orderId, status) {
     __activeReviewOrderId = null;
   }
 };
+
+
+/* =========================================
+   CANCELLED ORDER: RESTORE / FINAL CANCEL
+   ========================================= */
+window.__cancelWhatsAppOpened = window.__cancelWhatsAppOpened || {};
+
+async function restoreCancelledOrderToPending(orderId) {
+  if (!isAdmin) return;
+  const order = (adminOrdersCache || []).find(o => String(o.id) === String(orderId));
+  if (!order || order.status !== 'cancelled') {
+    alert('Cancelled Order नहीं मिला।');
+    return;
+  }
+  if (order.cancellation_whatsapp_sent) {
+    alert('इस Order का Cancellation WhatsApp भेजा जा चुका है। अब इसे Pending में वापस नहीं ला सकते।');
+    return;
+  }
+  if (!confirm('क्या आप इस Order को वापस Pending में लाना चाहते हैं?')) return;
+
+  const { error } = await db.from('orders')
+    .update({ status: 'pending' })
+    .eq('id', orderId)
+    .eq('status', 'cancelled')
+    .eq('cancellation_whatsapp_sent', false);
+
+  if (error) {
+    alert('Order Restore नहीं हुआ: ' + error.message);
+    return;
+  }
+  delete window.__cancelWhatsAppOpened[orderId];
+  alert('Order वापस Pending में आ गया है।');
+  await loadOrders(true);
+}
+
+sendCancellationWhatsApp = function (orderId) {
+  const order = (adminOrdersCache || []).find(o => String(o.id) === String(orderId));
+  if (!order || order.status !== 'cancelled') {
+    alert('Cancelled Order की जानकारी नहीं मिली।');
+    return;
+  }
+  if (order.cancellation_whatsapp_sent) {
+    alert('इस Order का Cancellation WhatsApp पहले ही confirm हो चुका है।');
+    return;
+  }
+
+  const items = (order.order_items || []).map((item, index) => {
+    const qty = Number(item.quantity || 0);
+    const rate = Number(item.unit_price || 0);
+    const lineTotal = qty * rate;
+    return `${index + 1}. ${item.product_name} — ${qty} × ₹${money(rate)} = ₹${money(lineTotal)}`;
+  });
+  const total = Number(order.total_amount || (order.order_items || []).reduce(
+    (sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0
+  ));
+  const phone = String(order.phone || '').replace(/\D/g, '').replace(/^91/, '');
+
+  const message = `नमस्ते ${order.customer_name} जी,
+
+हमें खेद है कि Mahaveer General Store की ओर से आपका नीचे दिया गया Order Cancel किया जा रहा है।
+
+पूरा Order Number: ${order.id}
+ग्राहक का नाम: ${order.customer_name}
+
+Order में सामान:
+${items.join('\n') || 'सामान की जानकारी उपलब्ध नहीं है।'}
+
+कुल बिल: ₹${money(total)}
+
+हुई असुविधा के लिए हमें खेद है। आप चाहें तो नया Order फिर से दे सकते हैं।
+
+धन्यवाद।
+Mahaveer General Store`;
+
+  if (!phone) {
+    alert('ग्राहक का मोबाइल नंबर सही नहीं है।');
+    return;
+  }
+
+  window.__cancelWhatsAppOpened[orderId] = true;
+  window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(message)}`, '_blank');
+  if (typeof renderOrderSummary === 'function') renderOrderSummary();
+  alert('WhatsApp खुल गया है। ग्राहक को संदेश भेजने के बाद Order Summary में वापस आकर WhatsApp भेज दिया — Final Confirm बटन दबाएँ।');
+};
+
+makeOrderSummaryTable = function (orders) {
+  if (!orders.length) return '<p>इस Category में कोई Order नहीं है।</p>';
+
+  return `
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>क्र.</th>
+            <th>पूरा Order No.</th>
+            <th>ग्राहक</th>
+            <th>मोबाइल</th>
+            <th>बिल राशि</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${orders.map((order, index) => {
+            const amount = (order.status === 'confirmed' || order.status === 'delivered') &&
+                           order.final_amount != null
+              ? Number(order.final_amount)
+              : Number(order.total_amount || 0);
+            let action = 'Complete';
+
+            if (order.status === 'pending') {
+              action = `
+                <button type="button"
+                  onclick="openOrderReview('${order.id}')">Review / Confirm</button>
+                <button type="button"
+                  onclick="changeSummaryOrderStatus('${order.id}', 'cancelled')">Cancel</button>
+              `;
+            } else if (order.status === 'confirmed') {
+              action = `
+                <button type="button"
+                  onclick="changeSummaryOrderStatus('${order.id}', 'delivered')">Delivered</button>
+              `;
+            } else if (order.status === 'cancelled') {
+              action = order.cancellation_whatsapp_sent
+                ? '<b>✓ Cancellation Confirmed — Order Locked</b>'
+                : `
+                  <button type="button"
+                    onclick="restoreCancelledOrderToPending('${order.id}')">Restore Pending</button>
+                  <button type="button"
+                    onclick="sendCancellationWhatsApp('${order.id}')">Confirm Cancel</button>
+                  ${window.__cancelWhatsAppOpened && window.__cancelWhatsAppOpened[order.id]
+                    ? `<button type="button" class="secondary"
+                        onclick="markCancellationWhatsAppSent('${order.id}')">
+                        WhatsApp भेज दिया — Final Confirm
+                      </button>`
+                    : ''}
+                `;
+            }
+
+            return `
+              <tr>
+                <td>${index + 1}</td>
+                <td>${esc(String(order.id))}</td>
+                <td>${esc(order.customer_name)}</td>
+                <td>${esc(order.phone)}</td>
+                <td>₹${money(amount)}</td>
+                <td>${action}</td>
+              </tr>
+            `;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+};
