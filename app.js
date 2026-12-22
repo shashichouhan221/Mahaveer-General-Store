@@ -2917,3 +2917,101 @@ makeOrderSummaryTable = function (orders) {
     </div>
   `;
 };
+/* PENDING ORDER REVIEW: OPEN ONE ORDER ONLY + RETURN TO PENDING LIST */
+window.__pendingReviewReturn = function () {
+  __orderReviewActive = false;
+  __activeReviewOrderId = null;
+  const list = document.getElementById('ordersList');
+  if (list) list.style.display = 'none';
+  const pending = document.getElementById('pendingOrdersTable');
+  if (pending) {
+    pending.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+};
+
+window.openOrderReview = async function (orderId) {
+  try {
+    if (!isAdmin) return alert('पहले Admin Login करें।');
+    __orderReviewActive = false;
+    await loadOrders(true);
+
+    const list = document.getElementById('ordersList');
+    const card = document.getElementById(`order-card-${orderId}`);
+    if (!list || !card) return alert('इस Order की जानकारी नहीं मिली।');
+
+    list.style.display = 'block';
+    list.hidden = false;
+    list.querySelectorAll('.order-card').forEach(other => {
+      other.style.display = other === card ? 'block' : 'none';
+    });
+    card.style.display = 'block';
+
+    let back = card.querySelector('[data-back-pending-list]');
+    if (!back) {
+      back = document.createElement('button');
+      back.type = 'button';
+      back.dataset.backPendingList = 'true';
+      back.textContent = '← Pending Orders की List पर वापस जाएँ';
+      back.style.cssText = 'display:block;margin:0 0 14px;padding:10px 14px;';
+      back.addEventListener('click', window.__pendingReviewReturn);
+      card.insertBefore(back, card.firstChild);
+    }
+
+    __orderReviewActive = true;
+    __activeReviewOrderId = orderId;
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const firstChoice = card.querySelector('[data-review-choice]');
+    if (firstChoice) setTimeout(() => firstChoice.focus(), 300);
+    else alert('इस Order में सामान की Review जानकारी नहीं मिली।');
+  } catch (error) {
+    console.error('Pending order review error:', error);
+    alert('Review खोलने में समस्या आई: ' + (error.message || error));
+  }
+};
+
+// Final Bill WhatsApp: validate each item, open WhatsApp, then return to Pending list.
+sendReviewedBillWhatsApp = function (orderId) {
+  const order = (adminOrdersCache || []).find(item => String(item.id) === String(orderId));
+  const card = document.getElementById(`order-card-${orderId}`);
+  if (!order || !card || order.status !== 'pending') return alert('Pending Order नहीं मिला।');
+  const rows = [...card.querySelectorAll('[data-review-item]')];
+  if (!rows.length) return alert('Order में सामान नहीं मिला।');
+
+  let total = 0;
+  const lines = [];
+  for (const row of rows) {
+    const item = (order.order_items || []).find(x => String(x.id) === String(row.dataset.reviewItem));
+    const choice = row.querySelector('[data-review-choice]')?.value;
+    const qtyInput = row.querySelector('[data-confirm-quantity]');
+    if (!item || !choice) {
+      alert('WhatsApp भेजने से पहले हर सामान पर YES / NO चुनें।');
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const qty = choice === 'yes' ? Number(qtyInput?.value || 0) : 0;
+    if (!Number.isInteger(qty) || qty < 0 || qty > Number(item.quantity || 0)) {
+      alert('Confirm Quantity सही भरें।');
+      qtyInput?.focus();
+      return;
+    }
+    const lineTotal = qty * Number(item.unit_price || 0);
+    total += lineTotal;
+    lines.push(`${item.product_name}: ${qty} × ₹${money(item.unit_price)} = ₹${money(lineTotal)}`);
+  }
+
+  const phone = String(order.phone || '').replace(/\D/g, '').replace(/^91/, '');
+  if (!phone) return alert('ग्राहक का मोबाइल नंबर सही नहीं है।');
+  const message = `नमस्ते ${order.customer_name} जी,\n\nMahaveer General Store — आपके Order का Review किया हुआ Bill:\n\nOrder ID: ${order.id}\n\n${lines.join('\n')}\n\nFinal Bill: ₹${money(total)}\nPayment: Cash on Delivery\n\nधन्यवाद।\nMahaveer General Store`;
+  window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(message)}`, '_blank');
+  window.__pendingReviewReturn();
+};
+
+// After a successful order confirmation, go straight back to the Pending Orders list.
+const __confirmReviewedOrderPendingReturn = confirmReviewedOrder;
+confirmReviewedOrder = async function (orderId) {
+  await __confirmReviewedOrderPendingReturn(orderId);
+  const latest = (adminOrdersCache || []).find(o => String(o.id) === String(orderId));
+  if (latest && latest.status === 'confirmed') {
+    window.__pendingReviewReturn();
+  }
+};
