@@ -2581,3 +2581,41 @@ loadOrders = async function (silent = false) {
   renderOrderBusiness();
   renderFinalOrderCards();
 };
+
+
+/* =========================================
+   FIX: MAKE SUMMARY REVIEW BUTTON WORK
+========================================= */
+window.openOrderReview = async function (orderId) {
+  if (!isAdmin) {
+    alert('पहले Admin Login करें।');
+    return;
+  }
+
+  let card = document.getElementById(`order-card-${orderId}`);
+
+  // Ensure the detailed order cards are rendered before locating the order.
+  if (!card) {
+    await loadOrders(true);
+    card = document.getElementById(`order-card-${orderId}`);
+  }
+
+  if (!card) {
+    alert('Order Card नहीं मिला। Orders को Refresh करके फिर कोशिश करें।');
+    return;
+  }
+
+  card.hidden = false;
+  card.style.display = 'block';
+  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+  const firstChoice = card.querySelector('[data-review-choice]');
+  if (firstChoice) {
+    setTimeout(() => firstChoice.focus(), 350);
+  } else {
+    alert('इस Order में Review के लिए सामान की जानकारी उपलब्ध नहीं है।');
+  }
+};
+
+// Inline buttons in the summary table call these functions through window.
+window.changeSummaryOrderStatus = changeSummaryOrderStatus;
