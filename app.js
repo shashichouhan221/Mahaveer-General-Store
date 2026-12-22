@@ -2675,10 +2675,31 @@ let __orderReviewActive = false;
 let __activeReviewOrderId = null;
 
 // Prevent background polling from replacing the form while an order is being reviewed.
+let __pendingCardsOnlyAfterConfirm = false;
+
+function __applyPendingOnlyOrderCards() {
+  if (!__pendingCardsOnlyAfterConfirm) return;
+  const list = document.getElementById('ordersList');
+  if (!list) return;
+
+  list.querySelectorAll('.order-card').forEach(card => {
+    const orderId = card.id.replace(/^order-card-/, '');
+    const order = (adminOrdersCache || []).find(item =>
+      String(item.id) === String(orderId)
+    );
+    card.style.display = order &&
+      String(order.status || '').toLowerCase() === 'pending'
+        ? 'block'
+        : 'none';
+  });
+}
+
 const __loadOrdersBeforeReviewGuard = loadOrders;
 loadOrders = async function (silent = false) {
   if (__orderReviewActive && !silent) return;
-  return __loadOrdersBeforeReviewGuard(silent);
+  const result = await __loadOrdersBeforeReviewGuard(silent);
+  __applyPendingOnlyOrderCards();
+  return result;
 };
 
 // The Review button's existing loader is silent; pause polling only after it has rendered.
@@ -2698,8 +2719,12 @@ confirmReviewedOrder = async function (orderId) {
   await __confirmReviewedOrderBeforePause(orderId);
   const latest = (adminOrdersCache || []).find(o => o.id === orderId);
   if (latest && latest.status === 'confirmed') {
+    // After confirmation, keep the detailed Order Management area as a Pending-only list.
+    // The status summary tables are refreshed separately and the order remains in Confirmed Orders.
+    __pendingCardsOnlyAfterConfirm = true;
     __orderReviewActive = false;
     __activeReviewOrderId = null;
+    __applyPendingOnlyOrderCards();
   }
 };
 
