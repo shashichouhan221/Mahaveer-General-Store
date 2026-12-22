@@ -2114,6 +2114,9 @@ function renderFinalOrderCards() {
           </div>
         `;
         actions = `
+          <button type="button" data-send-reviewed-bill="${esc(order.id)}">
+            Review के बाद Final Bill WhatsApp भेजें
+          </button>
           <button type="button" data-confirm-reviewed-order="${esc(order.id)}">
             NOW CONFIRM ORDER
           </button>
@@ -2156,10 +2159,12 @@ function renderFinalOrderCards() {
           <button type="button" data-send-cancellation="${esc(order.id)}">
             Cancellation WhatsApp भेजें
           </button>
-          <button type="button" class="secondary"
-            data-order-action="pending" data-order-id="${esc(order.id)}">
-            Restore to Pending
-          </button>
+          ${order.cancellation_whatsapp_sent
+            ? '<p>✓ Cancellation WhatsApp भेजने की पुष्टि दर्ज है। Order लॉक है।</p>'
+            : `<button type="button" class="secondary"
+                data-mark-cancellation-sent="${esc(order.id)}">
+                WhatsApp पर मैसेज भेजने के बाद यहाँ क्लिक करें
+              </button>`}
         `;
       } else if (status === 'delivered') {
         actions = `<p>✓ Delivered — Final Bill: ₹${money(finalAmount)}</p>`;
@@ -2206,6 +2211,12 @@ function renderFinalOrderCards() {
     });
   });
 
+  list.querySelectorAll('[data-send-reviewed-bill]').forEach(button => {
+    button.addEventListener('click', () => {
+      sendReviewedBillWhatsApp(button.dataset.sendReviewedBill);
+    });
+  });
+
   list.querySelectorAll('[data-confirm-reviewed-order]').forEach(button => {
     button.addEventListener('click', () => {
       confirmReviewedOrder(button.dataset.confirmReviewedOrder);
@@ -2236,6 +2247,12 @@ function renderFinalOrderCards() {
   list.querySelectorAll('[data-send-cancellation]').forEach(button => {
     button.addEventListener('click', () => {
       sendCancellationWhatsApp(button.dataset.sendCancellation);
+    });
+  });
+
+  list.querySelectorAll('[data-mark-cancellation-sent]').forEach(button => {
+    button.addEventListener('click', () => {
+      markCancellationWhatsAppSent(button.dataset.markCancellationSent);
     });
   });
 }
@@ -2408,7 +2425,6 @@ updateOrderStatus = async function (orderId, status) {
 
   const allowed =
     (order.status === 'pending' && status === 'cancelled') ||
-    (order.status === 'cancelled' && status === 'pending') ||
     (order.status === 'confirmed' && status === 'delivered');
 
   if (!allowed) {
@@ -2520,10 +2536,9 @@ makeOrderSummaryTable = function (orders) {
                   onclick="changeSummaryOrderStatus('${order.id}', 'delivered')">Delivered</button>
               `;
             } else if (order.status === 'cancelled') {
-              action = `
-                <button type="button"
-                  onclick="changeSummaryOrderStatus('${order.id}', 'pending')">Restore Pending</button>
-              `;
+              action = order.cancellation_whatsapp_sent
+                ? 'Cancellation message sent — Order Locked'
+                : 'Cancelled — Order cannot be restored';
             }
 
             return `
@@ -2636,3 +2651,115 @@ window.openOrderReview = async function (orderId) {
 };
 
 // Make sure inline HTML handlers always reach the global function.
+
+
+/* Targeted fixes: review stability, reviewed bill and cancellation lock. */
+let __orderReviewActive = false;
+let __activeReviewOrderId = null;
+
+// Prevent background polling from replacing the form while an order is being reviewed.
+const __loadOrdersBeforeReviewGuard = loadOrders;
+loadOrders = async function (silent = false) {
+  if (__orderReviewActive && !silent) return;
+  return __loadOrdersBeforeReviewGuard(silent);
+};
+
+// The Review button's existing loader is silent; pause polling only after it has rendered.
+const __openOrderReviewBeforePause = window.openOrderReview;
+window.openOrderReview = async function (orderId) {
+  await __openOrderReviewBeforePause(orderId);
+  const card = document.getElementById(`order-card-${orderId}`);
+  if (card && card.querySelector('[data-review-choice]')) {
+    __orderReviewActive = true;
+    __activeReviewOrderId = orderId;
+  }
+};
+
+// Keep review paused if validation fails; resume after successful confirmation.
+const __confirmReviewedOrderBeforePause = confirmReviewedOrder;
+confirmReviewedOrder = async function (orderId) {
+  await __confirmReviewedOrderBeforePause(orderId);
+  const latest = (adminOrdersCache || []).find(o => o.id === orderId);
+  if (latest && latest.status === 'confirmed') {
+    __orderReviewActive = false;
+    __activeReviewOrderId = null;
+  }
+};
+
+function sendReviewedBillWhatsApp(orderId) {
+  const order = (adminOrdersCache || []).find(item => item.id === orderId);
+  const card = document.getElementById(`order-card-${orderId}`);
+  if (!order || !card || order.status !== 'pending') {
+    alert('Pending Order की जानकारी नहीं मिली।');
+    return;
+  }
+  const rows = [...card.querySelectorAll('[data-review-item]')];
+  if (!rows.length) return alert('Order में सामान नहीं मिला।');
+
+  let total = 0;
+  const lines = [];
+  for (const row of rows) {
+    const item = (order.order_items || []).find(x => String(x.id) === String(row.dataset.reviewItem));
+    const choice = row.querySelector('[data-review-choice]')?.value;
+    const qtyInput = row.querySelector('[data-confirm-quantity]');
+    if (!item || !choice) {
+      alert('Final Bill भेजने से पहले हर सामान पर YES / NO चुनें।');
+      row.scrollIntoView({behavior:'smooth', block:'center'});
+      return;
+    }
+    const qty = choice === 'yes' ? Number(qtyInput?.value || 0) : 0;
+    if (!Number.isInteger(qty) || qty < 0 || qty > Number(item.quantity || 0)) {
+      alert('Confirm Quantity सही भरें।');
+      qtyInput?.focus();
+      return;
+    }
+    const lineTotal = qty * Number(item.unit_price || 0);
+    total += lineTotal;
+    lines.push(`${item.product_name}: ${qty} × ₹${money(item.unit_price)} = ₹${money(lineTotal)}`);
+  }
+  const message = `नमस्ते ${order.customer_name} जी,\n\nMahaveer General Store — आपके Order का Review किया हुआ Final Bill:\n\nOrder ID: ${order.id}\n\n${lines.join('\n')}\n\nFinal Bill: ₹${money(total)}\nPayment: Cash on Delivery\n\nधन्यवाद।\nMahaveer General Store`;
+  window.open(`https://wa.me/91${String(order.phone).replace(/\D/g,'').replace(/^91/,'')}?text=${encodeURIComponent(message)}`, '_blank');
+}
+
+async function markCancellationWhatsAppSent(orderId) {
+  if (!isAdmin) return;
+  const order = (adminOrdersCache || []).find(item => item.id === orderId);
+  if (!order || order.status !== 'cancelled') return;
+  if (order.cancellation_whatsapp_sent) {
+    alert('यह Order पहले से लॉक है।');
+    return;
+  }
+  if (!confirm('क्या आपने WhatsApp पर ग्राहक को Cancellation Message भेज दिया है? हाँ करने पर Order हमेशा के लिए लॉक हो जाएगा।')) return;
+  const { error } = await db.from('orders')
+    .update({ cancellation_whatsapp_sent: true })
+    .eq('id', orderId)
+    .eq('status', 'cancelled');
+  if (error) {
+    alert('Lock save नहीं हुआ। पहले SQL में नया column जोड़ें: ' + error.message);
+    return;
+  }
+  alert('Cancellation Message sent दर्ज हो गया। Order अब लॉक है।');
+  await loadOrders(true);
+}
+
+// Enforce no restore from cancelled state, even through older summary controls.
+const __updateOrderStatusWithCancelLock = updateOrderStatus;
+updateOrderStatus = async function (orderId, status) {
+  const order = (adminOrdersCache || []).find(item => item.id === orderId);
+  if (order?.status === 'cancelled' && status === 'pending') {
+    alert('Cancelled Order को Pending में वापस नहीं लाया जा सकता।');
+    return;
+  }
+  return __updateOrderStatusWithCancelLock(orderId, status);
+};
+
+// Clear review pause after cancelling the active review order.
+const __changeSummaryStatusBeforeReviewPause = changeSummaryOrderStatus;
+changeSummaryOrderStatus = async function (orderId, status) {
+  await __changeSummaryStatusBeforeReviewPause(orderId, status);
+  const latest = (adminOrdersCache || []).find(o => o.id === orderId);
+  if (latest && latest.status === 'cancelled') {
+    __orderReviewActive = false;
+    __activeReviewOrderId = null;
+  }
+};
