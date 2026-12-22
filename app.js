@@ -3035,36 +3035,33 @@ window.__pendingReviewReturn = function () {
 
 window.openOrderReview = async function (orderId) {
   try {
-    if (!isAdmin) {
-      alert('पहले Admin Login करें।');
-      return;
-    }
-
-    // Refresh the source data, then locate the exact selected order card.
-    __orderReviewActive = false;
-    await loadOrders(true);
-
-    const list = document.getElementById('ordersList');
-    const card = document.getElementById(`order-card-${orderId}`);
-    if (!list || !card) {
-      alert('इस Pending Order की जानकारी नहीं मिली।');
-      return;
-    }
+    if (!isAdmin) return alert('पहले Admin Login करें।');
 
     const selectedOrder = (adminOrdersCache || []).find(
       order => String(order.id) === String(orderId)
     );
-    if (!selectedOrder || String(selectedOrder.status).toLowerCase() !== 'pending') {
-      alert('यह Order अब Pending में नहीं है। List Refresh करें।');
-      return;
+    if (!selectedOrder || String(selectedOrder.status || '').toLowerCase() !== 'pending') {
+      return alert('यह Pending Order उपलब्ध नहीं है। Pending Orders को Refresh करें।');
     }
 
-    // Hide every other order card, including cancelled/confirmed/delivered.
-    list.querySelectorAll('.order-card').forEach(other => {
-      other.style.display = other === card ? 'block' : 'none';
-    });
+    // Do not reload orders here: the summary click already has the current order
+    // cache. A reload was replacing the DOM and losing the selected review card.
+    let list = document.getElementById('ordersList');
+    let card = document.getElementById(`order-card-${orderId}`);
+    if (!list || !card) {
+      if (typeof renderFinalOrderCards === 'function') renderFinalOrderCards();
+      list = document.getElementById('ordersList');
+      card = document.getElementById(`order-card-${orderId}`);
+    }
+    if (!list || !card) return alert('इस Order की Review जानकारी नहीं खुल पाई। Orders Refresh करके फिर कोशिश करें।');
+
+    // Show only the selected Pending order card.
     list.hidden = false;
     list.style.display = 'block';
+    list.querySelectorAll('.order-card').forEach(other => {
+      other.hidden = other !== card;
+      other.style.display = other === card ? 'block' : 'none';
+    });
     card.hidden = false;
     card.style.display = 'block';
 
@@ -3080,7 +3077,7 @@ window.openOrderReview = async function (orderId) {
     }
 
     __orderReviewActive = true;
-    __activeReviewOrderId = orderId;
+    __activeReviewOrderId = String(orderId);
     card.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const firstChoice = card.querySelector('[data-review-choice]');
     if (firstChoice) setTimeout(() => firstChoice.focus(), 300);
