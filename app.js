@@ -2583,39 +2583,56 @@ loadOrders = async function (silent = false) {
 };
 
 
-/* =========================================
-   FIX: MAKE SUMMARY REVIEW BUTTON WORK
-========================================= */
+/* ================================================
+   REVIEW / CONFIRM BUTTON CLICK + VISIBILITY FIX
+   ================================================ */
 window.openOrderReview = async function (orderId) {
-  if (!isAdmin) {
-    alert('पहले Admin Login करें।');
-    return;
-  }
+  try {
+    if (!isAdmin) {
+      alert('पहले Admin Login करें।');
+      return;
+    }
 
-  let card = document.getElementById(`order-card-${orderId}`);
+    // Ensure the latest order cards are rendered before locating the order.
+    if (typeof loadOrders === 'function') {
+      await loadOrders(true);
+    }
 
-  // Ensure the detailed order cards are rendered before locating the order.
-  if (!card) {
-    await loadOrders(true);
-    card = document.getElementById(`order-card-${orderId}`);
-  }
+    const card = document.getElementById(`order-card-${orderId}`);
+    const list = document.getElementById('ordersList');
 
-  if (!card) {
-    alert('Order Card नहीं मिला। Orders को Refresh करके फिर कोशिश करें।');
-    return;
-  }
+    if (!card) {
+      alert('Order Management में Order Card नहीं मिला। Orders Refresh करके फिर कोशिश करें।');
+      return;
+    }
 
-  card.hidden = false;
-  card.style.display = 'block';
-  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // Reveal hidden containers so the review controls can actually be seen.
+    let node = card;
+    while (node && node !== document.body) {
+      node.hidden = false;
+      node.classList.remove('hidden');
+      if (node.style && node.style.display === 'none') node.style.display = 'block';
+      node = node.parentElement;
+    }
 
-  const firstChoice = card.querySelector('[data-review-choice]');
-  if (firstChoice) {
-    setTimeout(() => firstChoice.focus(), 350);
-  } else {
-    alert('इस Order में Review के लिए सामान की जानकारी उपलब्ध नहीं है।');
+    if (list) {
+      list.hidden = false;
+      list.classList.remove('hidden');
+      if (list.style.display === 'none') list.style.display = 'block';
+    }
+
+    card.style.display = 'block';
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const firstChoice = card.querySelector('[data-review-choice]');
+    if (firstChoice) {
+      setTimeout(() => firstChoice.focus(), 400);
+    } else {
+      alert('इस Order में सामान की Review जानकारी नहीं मिली।');
+    }
+  } catch (error) {
+    console.error('Review button error:', error);
+    alert('Review खोलने में समस्या आई: ' + (error.message || error));
   }
 };
 
-// Inline buttons in the summary table call these functions through window.
-window.changeSummaryOrderStatus = changeSummaryOrderStatus;
+// Make sure inline HTML handlers always reach the global function.
