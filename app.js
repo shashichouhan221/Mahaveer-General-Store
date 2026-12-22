@@ -2525,8 +2525,7 @@ makeOrderSummaryTable = function (orders) {
 
             if (order.status === 'pending') {
               action = `
-                <button type="button"
-                  onclick="openOrderReview('${order.id}')">Review / Confirm</button>
+                <button type="button" data-open-order-review="${esc(String(order.id))}">Review / Confirm</button>
                 <button type="button"
                   onclick="changeSummaryOrderStatus('${order.id}', 'cancelled')">Cancel</button>
               `;
@@ -3087,3 +3086,77 @@ window.openOrderReview = async function (orderId) {
     alert('Review खोलने में समस्या आई: ' + (error.message || error));
   }
 };
+
+
+/* STABLE PENDING REVIEW: open the selected order directly, without relying on old order cards. */
+window.openOrderReview = async function (orderId) {
+  try {
+    if (!isAdmin) { alert('पहले Admin Login करें।'); return; }
+    let order = (adminOrdersCache || []).find(o => String(o.id) === String(orderId));
+    if (!order || !Array.isArray(order.order_items)) {
+      await loadOrders(true);
+      order = (adminOrdersCache || []).find(o => String(o.id) === String(orderId));
+    }
+    if (!order || String(order.status || '').toLowerCase() !== 'pending') {
+      alert('यह Pending Order उपलब्ध नहीं है। Pending Orders Refresh करें।'); return;
+    }
+    if (!Array.isArray(order.order_items) || !order.order_items.length) {
+      alert('इस Order में सामान की जानकारी नहीं मिली।'); return;
+    }
+    let list = document.getElementById('ordersList');
+    if (!list) {
+      const parent = document.getElementById('adminOrderManagement') || document.getElementById('adminOrders') || document.getElementById('admin');
+      if (parent) { list = document.createElement('div'); list.id = 'ordersList'; parent.appendChild(list); }
+    }
+    if (!list) { alert('Order Review की जगह नहीं मिली।'); return; }
+    ['pendingOrdersTable','confirmedOrdersTable','cancelledOrdersTable','deliveredOrdersTable'].forEach(id => {
+      const el = document.getElementById(id); if (el) el.style.display = 'none';
+    });
+    const safeId = esc(String(order.id));
+    list.innerHTML = `
+      <section class="order-card" id="order-card-${safeId}" style="display:block;border:1px solid #ddd;border-radius:12px;padding:14px;margin:10px 0">
+        <button type="button" data-back-pending-list style="display:block;width:100%;margin:0 0 14px;padding:12px">← Pending Orders पर वापस जाएँ</button>
+        <h3>Order No: ${safeId}</h3>
+        <p><b>ग्राहक:</b> ${esc(order.customer_name || '')}</p>
+        <p><b>मोबाइल:</b> ${esc(order.phone || '')}</p>
+        <p><b>पता:</b> ${esc(order.address || '')}</p>
+        <p><b>सामान की जाँच करें:</b></p>
+        <div class="order-review-list">${orderItemLines(order, true)}</div>
+        <p><b>Original Total:</b> ₹${money(order.total_amount || 0)}</p>
+        <button type="button" data-send-reviewed-bill="${safeId}" style="width:100%;margin:6px 0;padding:12px">Final Invoice WhatsApp पर भेजें</button>
+        <button type="button" data-confirm-reviewed-order="${safeId}" style="width:100%;margin:6px 0;padding:12px">Order Confirm करें</button>
+      </section>`;
+    list.hidden = false; list.style.display = 'block';
+    const card = document.getElementById(`order-card-${order.id}`);
+    if (!card) { alert('चुना हुआ Order Review में नहीं खुल पाया।'); return; }
+    card.querySelector('[data-back-pending-list]').addEventListener('click', window.__pendingReviewReturn);
+    card.querySelectorAll('[data-review-choice]').forEach(select => {
+      select.addEventListener('change', () => {
+        const row = select.closest('[data-review-item]');
+        const qty = row && row.querySelector('[data-confirm-quantity]');
+        if (!qty) return;
+        if (select.value === 'yes') { qty.disabled = false; qty.value = qty.dataset.originalQuantity; }
+        else if (select.value === 'no') { qty.value = '0'; qty.disabled = true; }
+        else { qty.value = qty.dataset.originalQuantity; qty.disabled = true; }
+      });
+    });
+    card.querySelector('[data-send-reviewed-bill]').addEventListener('click', () => sendReviewedBillWhatsApp(String(order.id)));
+    card.querySelector('[data-confirm-reviewed-order]').addEventListener('click', () => confirmReviewedOrder(String(order.id)));
+    __orderReviewActive = true; __activeReviewOrderId = String(order.id);
+    card.scrollIntoView({behavior:'smooth',block:'start'});
+  } catch (error) {
+    console.error('Stable order review error:', error);
+    alert('Review खोलने में समस्या आई: ' + (error.message || error));
+  }
+};
+
+// Delegate Review clicks from the Pending Orders table (works after table re-renders).
+if (!window.__pendingReviewClickBound) {
+  window.__pendingReviewClickBound = true;
+  document.addEventListener('click', function (event) {
+    const button = event.target && event.target.closest ? event.target.closest('[data-open-order-review]') : null;
+    if (!button) return;
+    event.preventDefault();
+    window.openOrderReview(button.getAttribute('data-open-order-review'));
+  });
+}
