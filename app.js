@@ -2608,9 +2608,18 @@ window.openOrderReview = async function (orderId) {
       return;
     }
 
-    // Ensure the latest order cards are rendered before locating the order.
+    // Refresh the latest data, then allow review only for a Pending order.
     if (typeof loadOrders === 'function') {
       await loadOrders(true);
+    }
+
+    const selectedOrder = (adminOrdersCache || []).find(
+      order => String(order.id) === String(orderId)
+    );
+
+    if (!selectedOrder || String(selectedOrder.status || '').toLowerCase() !== 'pending') {
+      alert('यह Order अब Pending नहीं है। केवल Pending Order का Review हो सकता है।');
+      return;
     }
 
     const card = document.getElementById(`order-card-${orderId}`);
@@ -2619,6 +2628,14 @@ window.openOrderReview = async function (orderId) {
     if (!card) {
       alert('Order Management में Order Card नहीं मिला। Orders Refresh करके फिर कोशिश करें।');
       return;
+    }
+
+    // Review view: show only the selected Pending order card.
+    if (list) {
+      list.querySelectorAll('.order-card').forEach(otherCard => {
+        otherCard.style.display =
+          otherCard.id === `order-card-${orderId}` ? 'block' : 'none';
+      });
     }
 
     // Reveal hidden containers so the review controls can actually be seen.
