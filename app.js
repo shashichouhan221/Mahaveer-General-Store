@@ -3080,3 +3080,52 @@ makeOrderSummaryTable = function (orders) {
     return oldSendExpectedDelivery.call(this, orderId);
   };
 })();
+/* ==========================================
+   REVIEW CANCEL — SELECTED ORDER ONLY FIX
+   ========================================== */
+(function () {
+  const oldUpdateOrderStatus = updateOrderStatus;
+
+  updateOrderStatus = async function (orderId, status) {
+    if (status !== 'cancelled') {
+      return oldUpdateOrderStatus(orderId, status);
+    }
+
+    if (!isAdmin) return;
+
+    const order = (adminOrdersCache || []).find(
+      item => String(item.id) === String(orderId)
+    );
+
+    if (!order || String(order.status).toLowerCase() !== 'pending') {
+      alert('यह Order अब Pending नहीं है।');
+      return;
+    }
+
+    if (!confirm('क्या आप इसी Order को Cancel करना चाहते हैं?')) {
+      return;
+    }
+
+    const { error } = await db
+      .from('orders')
+      .update({ status: 'cancelled' })
+      .eq('id', orderId)
+      .eq('status', 'pending');
+
+    if (error) {
+      console.error(error);
+      alert('Order Cancel नहीं हुआ: ' + error.message);
+      return;
+    }
+
+    // Review बंद करें और Detailed List में केवल Pending रखें।
+    __orderReviewActive = false;
+    __activeReviewOrderId = null;
+    __pendingCardsOnlyAfterConfirm = true;
+
+    alert('यह Order सफलतापूर्वक Cancel हो गया।');
+
+    await loadOrders(true);
+    __applyPendingOnlyOrderCards();
+  };
+})();
