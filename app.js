@@ -3041,3 +3041,42 @@ makeOrderSummaryTable = function (orders) {
     </div>
   `;
 };
+/* ==========================================
+   EXPECTED DELIVERY PICKER AUTO-REFRESH FIX
+   ========================================== */
+(function () {
+  // Expected Delivery panel ko unique class dena
+  const oldMakeOrderSummaryTable = makeOrderSummaryTable;
+
+  makeOrderSummaryTable = function (orders) {
+    return oldMakeOrderSummaryTable(orders).replaceAll(
+      '<details style="margin-top:6px">',
+      '<details class="summary-delivery-details" style="margin-top:6px">'
+    );
+  };
+
+  // Picker open ho to Order Summary dobara render na ho
+  const oldRenderOrderSummary = renderOrderSummary;
+
+  renderOrderSummary = function (...args) {
+    if (document.querySelector('.summary-delivery-details[open]')) {
+      return;
+    }
+
+    return oldRenderOrderSummary.apply(this, args);
+  };
+
+  // OK button dabane par panel band karke original process chalana
+  const oldSendExpectedDelivery = window.sendSummaryExpectedDelivery;
+
+  window.sendSummaryExpectedDelivery = async function (orderId) {
+    const input = document.getElementById(
+      `summary-delivery-${orderId}`
+    );
+
+    input?.closest('.summary-delivery-details')
+      ?.removeAttribute('open');
+
+    return oldSendExpectedDelivery.call(this, orderId);
+  };
+})();
