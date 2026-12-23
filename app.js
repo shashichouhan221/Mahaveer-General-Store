@@ -2890,6 +2890,76 @@ Mahaveer General Store`;
   alert('WhatsApp खुल गया है। ग्राहक को संदेश भेजने के बाद Order Summary में वापस आकर WhatsApp भेज दिया — Final Confirm बटन दबाएँ।');
 };
 
+// Confirmed Orders summary: choose expected date/time, save it and open customer WhatsApp.
+window.sendSummaryExpectedDelivery = async function (orderId) {
+  if (!isAdmin) return;
+
+  const input = document.getElementById(`summary-delivery-${orderId}`);
+  const deliveryInput = input?.value;
+
+  if (!deliveryInput) {
+    alert('पहले Expected Delivery Date और Time चुनें।');
+    input?.focus();
+    return;
+  }
+
+  const deliveryDate = new Date(deliveryInput);
+  if (Number.isNaN(deliveryDate.getTime())) {
+    alert('सही Delivery Date और Time चुनें।');
+    return;
+  }
+
+  const order = (adminOrdersCache || []).find(
+    item => String(item.id) === String(orderId)
+  );
+  if (!order || order.status !== 'confirmed') {
+    alert('Confirmed Order की जानकारी नहीं मिली।');
+    return;
+  }
+
+  const deliveryText = deliveryDate.toLocaleString('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short'
+  });
+
+  const { error } = await db
+    .from('orders')
+    .update({ delivery_estimate: deliveryText })
+    .eq('id', orderId)
+    .eq('status', 'confirmed');
+
+  if (error) {
+    console.error(error);
+    alert('Expected Delivery Time Save नहीं हुआ: ' + error.message);
+    return;
+  }
+
+  const phone = String(order.phone || '').replace(/\\D/g, '').replace(/^91/, '');
+  if (!phone) {
+    alert('ग्राहक का मोबाइल नंबर सही नहीं है। Delivery Time Save हो गया है, लेकिन WhatsApp नहीं खुल पाया।');
+    await loadOrders(true);
+    return;
+  }
+
+  const message = `नमस्ते ${order.customer_name} जी,
+
+Mahaveer General Store की तरफ से आपके Order की Expected Delivery Time:
+
+${deliveryText}
+
+Order ID: ${order.id}
+
+धन्यवाद।
+Mahaveer General Store`;
+
+  window.open(
+    `https://wa.me/91${phone}?text=${encodeURIComponent(message)}`,
+    '_blank'
+  );
+
+  await loadOrders(true);
+};
+
 makeOrderSummaryTable = function (orders) {
   if (!orders.length) return '<p>इस Category में कोई Order नहीं है।</p>';
 
@@ -2925,6 +2995,18 @@ makeOrderSummaryTable = function (orders) {
               action = `
                 <button type="button"
                   onclick="changeSummaryOrderStatus('${order.id}', 'delivered')">Delivered</button>
+                <details style="margin-top:6px">
+                  <summary>Expected Delivery Time</summary>
+                  <div style="padding:6px 0">
+                    <label>
+                      Date & Time
+                      <input type="datetime-local"
+                        id="summary-delivery-${esc(order.id)}">
+                    </label>
+                    <button type="button"
+                      onclick="sendSummaryExpectedDelivery('${esc(order.id)}')">OK — WhatsApp भेजें</button>
+                  </div>
+                </details>
               `;
             } else if (order.status === 'cancelled') {
               action = order.cancellation_whatsapp_sent
